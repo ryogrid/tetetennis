@@ -1,0 +1,13 @@
+import {
+  "tetetetennis/logic/tuning",
+  "tetetetennis/logic/vec",
+  "tetetetennis/logic/physics",
+  "tetetetennis/logic/rng",
+  "tetetetennis/logic/shots",
+  "moonbitlang/core/math",
+}
+
+import {
+  "tetetetennis/logic/rules",
+  "tetetetennis/logic/assist",
+} for "test"

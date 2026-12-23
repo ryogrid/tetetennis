@@ -5,7 +5,7 @@
 pub(all) enum Side {
   P
   C
-} derive(Eq, Show)
+} derive(Eq, Debug)
 
 ///|
 pub fn other(s : Side) -> Side {
@@ -21,7 +21,7 @@ pub(all) enum PointEvent {
   Game
   TiebreakStart
   SetWon
-} derive(Eq, Show)
+} derive(Eq, Debug)
 
 ///|
 pub(all) struct Match {
