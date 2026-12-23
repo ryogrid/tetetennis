@@ -13,7 +13,8 @@
     "preview": "vite preview",
     "test": "moon test",
     "test:js": "moon test --target js",
-    "autotune:match": "node scripts/autotune/run_match.mjs"
+    "autotune:match": "node scripts/autotune/run_match.mjs",
+    "motion:check": "node scripts/motion-check.mjs"
   },
   "dependencies": {
     "three": "^0.165.0"

@@ -157,6 +157,13 @@ Both sides use the same all-round player tuning. The gameplay parameters are the
 existing balanced stat line previously used for the ACE character, but that
 proper name is no longer surfaced in the UI.
 
+The visible player is generated in code (no model or motion files): `src/entities/player/`
+sculpts one skinned body from the reach / serve-contact parameters, blends
+hand-authored strokes on a phase axis whose 1 is the hit, and solves arms and
+legs so the strings meet the ball the logic hits and planted feet stay put. It is
+purely cosmetic and never read back by the logic. `npm run motion:check` runs
+every stroke headless and checks contact, foot sliding and joint limits.
+
 ## Difficulty
 
 Pick **Easy / Normal / Hard** on the setup screen. Difficulty changes only the
