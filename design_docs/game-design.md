@@ -188,6 +188,9 @@ across the roster (theoretical 1.875–2.25 m); the human gets +0.2 m grace.
 A **whiff** (no contact, ball plays on) occurs when the ball is out of reach
 (`d > reach`) or above the overhead limit (`h > 1.15 + reach`).
 
+A **flat groundstroke** then waives `flat_forgive = 65 %` of its remaining quality loss:
+it has no spin to bring a loose contact down, so it gets the widest hitting zone.
+
 Low `q` widens the error model: lateral/depth aim noise and a small speed/spin jitter
 all scale with `(1 + 2.2·(1 − q))`, so "hitting hard from a bad position" sprays the
 ball. This is the central risk/reward dial.
@@ -233,9 +236,9 @@ drives a "SMASH!" cue.
 
 ### 6.7 Volley (net play)
 
-A **Flat or Slice** taken **out of the air** (the ball has not bounced, `ms.bounces == 0`)
-within `volley_forecourt = 7 m` of the net is a **Volley** (`game.js.mbt:attempt_contact`
-→ `compute_stroke`): a block/punch with **restrained power** (×0.80, and charge barely
+**Any stroke** taken **out of the air** (the ball has not bounced, `ms.bounces == 0`)
+within `volley_forecourt = 7 m` of the net is a **Volley** (`shots.mbt:is_volley`
+→ `compute_stroke`; Topspin is punched flat, Lob and Drop keep their own arc): a block/punch with **restrained power** (×0.80, and charge barely
 matters — `power`/charge are neutralised), a **flatter** punch (θ capped at 12°), and
 **much tighter aim** (error ×0.4). It is the way to rush the net and *accurately* finish a
 weak ball, distinct from baseline power shots. A high forecourt flat still prefers the
@@ -371,6 +374,9 @@ you can't see your own contact point from there, several on-court aids are rende
   when your timing is right ("hit now").
 - **Reach circle** — a circle on the court that is **blue** normally and turns **pink**
   (with a rising tone) when the ball enters your striking range.
+- **Reach sphere** — within ~8 m of the net the same range is also drawn as a translucent
+  sphere around the player (centre 1.15 m up, radius = reach), in the circle's colours, so
+  a ball that is too high can be told from a swing that is early or late.
 - **Open-court highlight** (`host_open_court`, `open_court_enabled`) — a translucent green
   patch on the side the CPU has vacated while you're on strike, marking where a winner is.
 - **Move-hint arrow** — points toward the sweet spot (turns into a green ◎ when you're on

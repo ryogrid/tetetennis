@@ -11,6 +11,14 @@ import { createAnimator } from './player/animator.js';
 
 const GHOST_OPACITY = 0.35; // human seen from the behind-player camera
 
+// Reach sphere: shown while the human plays near the net, where a missed smash
+// can mean "too high" as well as "too early". It is the limit the logic tests:
+// `reach` metres sideways at any height the equator passes, and
+// REACH_CENTRE_H + reach straight up (contact_quality in logic/shots).
+const REACH_CENTRE_H = 1.15;
+const NET_NEAR = 8.0; // fully visible from here to the net (m)
+const NET_FAR = 9.5; // gone from here back
+
 // Sculpting takes a moment, so models are kept per size + shirt colour and the
 // two players (and rematches) share them.
 const models = new Map();
@@ -47,6 +55,42 @@ function buildBody(metrics, color) {
   mesh.frustumCulled = false; // the bind-pose bounds say nothing about a lunge
   mesh.bind(skeleton, new THREE.Matrix4());
   return { mesh, bones, skeleton, material, geo };
+}
+
+// Translucent reach sphere with a few guide lines, centred on the player.
+function buildReachSphere(reach) {
+  const group = new THREE.Group();
+  group.position.y = REACH_CENTRE_H;
+  group.visible = false;
+  const add = (geo, opacity, side) => {
+    const mat = new THREE.MeshBasicMaterial({
+      color: 0x3988ff, transparent: true, opacity, side, depthWrite: false,
+    });
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.userData.opacity = opacity;
+    group.add(mesh);
+    return mesh;
+  };
+  // Far wall only: the camera sits just outside the sphere behind the player,
+  // so the near wall would only veil the whole view.
+  add(new THREE.SphereGeometry(reach, 40, 24), 0.08, THREE.BackSide);
+  // Guide lines leave out the part right in front of that camera.
+  const line = (radius, arc, turn) => {
+    const geo = new THREE.TorusGeometry(radius, 0.011, 6, 72, arc);
+    return add(geo.applyMatrix4(turn), 0.55, THREE.FrontSide);
+  };
+  const arc = Math.PI * 1.45; // level lines: open behind the player
+  for (const lat of [0, 0.7]) {
+    const flat = new THREE.Matrix4().makeRotationX(-Math.PI / 2);
+    const open = new THREE.Matrix4().makeRotationY((Math.PI - arc) / 2);
+    const lift = new THREE.Matrix4().makeTranslation(0, reach * Math.sin(lat), 0);
+    line(reach * Math.cos(lat), arc, lift.multiply(open).multiply(flat));
+  }
+  line(reach, Math.PI * 2, new THREE.Matrix4()); // beside and over the player
+  // from the court in front, over the top, to a little behind the head
+  line(reach, Math.PI * 0.95, new THREE.Matrix4().makeRotationY(Math.PI / 2)
+    .multiply(new THREE.Matrix4().makeRotationZ(-Math.PI * 0.2)));
+  return group;
 }
 
 // side: 0 = human (+z, faces -z), 1 = cpu (-z, rotated PI).
@@ -101,6 +145,11 @@ export function createPlayerRig({ side, color, reach, serveContactHeight, scene 
       this.pos.x = x; this.pos.z = z;
       this.vel.x = vx; this.vel.z = vz;
       root.position.set(x, 0, z);
+      if (this._sphere) {
+        const near = Math.max(0, Math.min(1, (NET_FAR - Math.abs(z)) / (NET_FAR - NET_NEAR)));
+        this._sphere.visible = near > 0;
+        for (const o of this._sphere.children) o.material.opacity = o.userData.opacity * near;
+      }
     },
 
     startSwing(type, fh, motion) { animator.startSwing(type, fh, motion || ''); },
@@ -122,6 +171,7 @@ export function createPlayerRig({ side, color, reach, serveContactHeight, scene 
 
     setReachZoneColor(hex) {
       if (this._reachMat) this._reachMat.color.setHex(hex);
+      if (this._sphere) for (const o of this._sphere.children) o.material.color.setHex(hex);
     },
 
     // Charge aura: a vertical additive glow enveloping the body whose size and
@@ -176,6 +226,8 @@ export function createPlayerRig({ side, color, reach, serveContactHeight, scene 
     circle.position.y = 0.012;
     root.add(circle);
     p._reachMat = circMat;
+    p._sphere = buildReachSphere(reach);
+    root.add(p._sphere);
 
     // Charge aura: an open, double-sided additive cylinder wrapping the torso.
     // Radius/height/opacity are driven by setAura; hidden at zero charge.

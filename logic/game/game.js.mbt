@@ -1097,10 +1097,7 @@ fn Game::attempt_contact(
     return false // ball not on this player's side
   }
   let e = ent(ms, side)
-  // a still-airborne ball met near the net (Flat/Slice) is a volley
-  let volley = ms.bounces == 0 &&
-    @vec.dabs(b.pz) < volley_forecourt &&
-    (ty == @shots.Flat || ty == @shots.Slice)
+  let volley = @shots.is_volley(ms.bounces, b.pz, volley_forecourt)
   let reach_mul = if side == @rules.P { human_reach_mul(ms) } else { 1.0 }
   let res = @shots.compute_stroke(
     e.pos_x, e.pos_z, b.px, b.py, b.pz, b.vx, b.vy, b.vz, e.stats, ty, aim_x,

@@ -73,6 +73,7 @@ pub(all) struct Tuning {
   mut ai_tactical_scale : Double
   // per-shot-type shot_def (speed multiplier + launch-angle band, degrees)
   mut flat_speed_mul : Double
+  mut flat_forgive : Double // share of an off-centre flat drive's quality loss waived
   mut topspin_speed_mul : Double
   mut slice_speed_mul : Double
   mut flat_theta_max : Double
@@ -152,7 +153,8 @@ fn defaults() -> Tuning {
     ai_react_scale: 1.5176944481154784, // autotuned (was 1.0)
     ai_choice_noise_scale: 1.0,
     ai_tactical_scale: 1.0,
-    flat_speed_mul: 1.0397473195599976, // autotuned topspin study (was 0.9918469490595508)
+    flat_speed_mul: 1.45, // flat groundstroke pace; picked against topspin (tasks/todo.md)
+    flat_forgive: 0.65,
     topspin_speed_mul: 0.9706625367679675, // autotuned deep-bounce study @0.85 (was 0.802574641649022)
     slice_speed_mul: 0.8708850727690064, // autotuned deep-bounce study @0.85 (was 0.8456295860318103)
     flat_theta_max: 15.322430782113093, // autotuned deep-bounce study @0.85 (was 17.797177880906574)
@@ -259,6 +261,7 @@ pub fn reset_params() -> Unit {
   t.ai_choice_noise_scale = d.ai_choice_noise_scale
   t.ai_tactical_scale = d.ai_tactical_scale
   t.flat_speed_mul = d.flat_speed_mul
+  t.flat_forgive = d.flat_forgive
   t.topspin_speed_mul = d.topspin_speed_mul
   t.slice_speed_mul = d.slice_speed_mul
   t.flat_theta_max = d.flat_theta_max
@@ -329,6 +332,7 @@ pub fn set_param(name : String, v : Double) -> Bool {
     "ai_choice_noise_scale" => t.ai_choice_noise_scale = v
     "ai_tactical_scale" => t.ai_tactical_scale = v
     "flat_speed_mul" => t.flat_speed_mul = v
+    "flat_forgive" => t.flat_forgive = v
     "topspin_speed_mul" => t.topspin_speed_mul = v
     "slice_speed_mul" => t.slice_speed_mul = v
     "flat_theta_max" => t.flat_theta_max = v
@@ -402,6 +406,7 @@ pub fn get_param(name : String) -> Double {
     "ai_choice_noise_scale" => t.ai_choice_noise_scale
     "ai_tactical_scale" => t.ai_tactical_scale
     "flat_speed_mul" => t.flat_speed_mul
+    "flat_forgive" => t.flat_forgive
     "topspin_speed_mul" => t.topspin_speed_mul
     "slice_speed_mul" => t.slice_speed_mul
     "flat_theta_max" => t.flat_theta_max
