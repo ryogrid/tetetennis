@@ -303,3 +303,18 @@ Plan: /home/ryo/.claude/plans/3d-1-mighty-ember.md
   Player movement itself untouched, per the request.
 - All suites green: physcheck, vitest 8/8, rally, ai-check, e2e, touch,
   fpv, build. README pace note + re-measured figures.
+
+## Realistic player model and motions
+
+- [x] Replace the capsule figure with one sculpted, skinned body
+- [x] Re-author ready, forehand, backhand, volleys, smash, serve and running
+- [x] Strings meet the ball, feet planted, joints within human limits
+- [x] `npm run motion:check` (headless, 575 scenarios)
+
+### Review
+
+- Gameplay parameters are unchanged; height, leg and arm lengths still come from
+  reach / serve contact height. The drawn racket went from about 1.05 m to a
+  real 0.69 m; the body now steps and lunges to cover the difference.
+- The logic can hit a return up to ~3 m in front of the player. No human pose
+  reaches that, so the racket still visibly misses those.

@@ -9,7 +9,7 @@ pub(all) enum ShotType {
   Slice
   Lob
   Drop
-} derive(Eq, Show)
+} derive(Eq, Debug)
 
 // (speed_mul, theta_min_deg, theta_max_deg) per shot type.
 // Drop's speed_mul is unused (the Drop branch sets an absolute touch speed,

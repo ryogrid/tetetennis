@@ -7,7 +7,7 @@
 pub(all) enum AssistLevel {
   Off
   On
-} derive(Eq, Show)
+} derive(Eq, Debug)
 
 ///|
 let level : Ref[AssistLevel] = { val: On }

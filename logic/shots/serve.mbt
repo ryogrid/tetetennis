@@ -5,21 +5,21 @@
 pub(all) enum CourtSide {
   Deuce
   Ad
-} derive(Eq, Show)
+} derive(Eq, Debug)
 
 ///|
 pub(all) enum Preset {
   Wide
   Body
   T
-} derive(Eq, Show)
+} derive(Eq, Debug)
 
 ///|
 pub(all) enum ServeType {
   ServeFlat
   ServeKick
   ServeSlice
-} derive(Eq, Show)
+} derive(Eq, Debug)
 
 // Practice-mode serve feed: menu index -> serve type (0 Flat, 1 Slice, 2 Kick).
 ///|

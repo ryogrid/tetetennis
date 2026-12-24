@@ -266,7 +266,7 @@ struct Game {
 
 // Number of shot-type choices on the practice shot screen (5 strokes / 3 serves).
 ///|
-fn prac_shot_count(self : Game) -> Int {
+fn Game::prac_shot_count(self : Game) -> Int {
   if self.prac_feed == 0 {
     5
   } else {
@@ -410,7 +410,7 @@ fn names_c() -> String {
 // MATCH: mode + assist + difficulty + games.
 // PRACTICE: mode + assist + feed + shot (+ depth, stroke feeds only).
 ///|
-fn setup_rows(self : Game) -> Array[RowKind] {
+fn Game::setup_rows(self : Game) -> Array[RowKind] {
   // Rows common to both modes (Mode, Assist) come first, in the same order, so
   // toggling MATCH/PRACTICE never shifts them; mode-specific rows
   // follow.
@@ -426,7 +426,7 @@ fn setup_rows(self : Game) -> Array[RowKind] {
 }
 
 ///|
-fn show_setup(self : Game) -> Unit {
+fn Game::show_setup(self : Game) -> Unit {
   @ffi.host_show_setup(
     self.host,
     self.is_practice,
@@ -444,7 +444,7 @@ fn show_setup(self : Game) -> Unit {
 // Change the focused row's value by `dir` (+1 / -1), wrapping. Mode/Feed are
 // toggles (any direction flips). Assist is applied + persisted live.
 ///|
-fn setup_change(self : Game, dir : Int) -> Unit {
+fn Game::setup_change(self : Game, dir : Int) -> Unit {
   let rows = self.setup_rows()
   match rows[self.setup_row] {
     Mode => {
@@ -484,7 +484,7 @@ fn setup_change(self : Game, dir : Int) -> Unit {
 // Set the value of row `row` to `val` directly (desktop: clicking one of the
 // horizontally-laid-out option chips). Mirrors setup_change's per-kind logic.
 ///|
-fn setup_set(self : Game, row : Int, val : Int) -> Unit {
+fn Game::setup_set(self : Game, row : Int, val : Int) -> Unit {
   let rows = self.setup_rows()
   if row < 0 || row >= rows.length() {
     return
@@ -521,19 +521,19 @@ fn setup_set(self : Game, row : Int, val : Int) -> Unit {
 }
 
 ///|
-fn back_to_home(self : Game) -> Unit {
+fn Game::back_to_home(self : Game) -> Unit {
   self.state = MenuSetup
   self.setup_row = 0
   self.show_setup()
 }
 
 ///|
-fn show_title(self : Game) -> Unit {
+fn Game::show_title(self : Game) -> Unit {
   @ffi.host_show_title(self.host)
 }
 
 ///|
-fn title_to_setup(self : Game) -> Unit {
+fn Game::title_to_setup(self : Game) -> Unit {
   self.state = MenuSetup
   self.setup_row = 0
   @ffi.host_sfx(self.host, "sfxConfirm")
@@ -602,7 +602,7 @@ fn shot_label(t : @shots.ShotType) -> String {
 }
 
 ///|
-fn refresh_score(self : Game, ms : MatchState) -> Unit {
+fn Game::refresh_score(self : Game, ms : MatchState) -> Unit {
   match ms.practice {
     Some(p) => @ffi.host_practice_hud(self.host, practice_label(p))
     None => {
@@ -627,7 +627,7 @@ fn policy_type(code : Int) -> @shots.ShotType? {
 }
 
 ///|
-fn start_match(self : Game) -> Unit {
+fn Game::start_match(self : Game) -> Unit {
   let surface_id = "hard"
   let surface = @physics.surface_by_id(surface_id)
   let char_p = @shots.characters[self.sel_player]
@@ -720,7 +720,7 @@ fn start_match(self : Game) -> Unit {
 }
 
 ///|
-fn teardown_match(self : Game) -> Unit {
+fn Game::teardown_match(self : Game) -> Unit {
   @ffi.host_teardown_match(self.host)
   @ffi.host_hide_hud(self.host)
   self.ms = None
@@ -759,7 +759,7 @@ fn receiver(ms : MatchState) -> @rules.Side {
 // ---------------- sweet spot / trail ----------------
 
 ///|
-fn show_sweet(self : Game, ms : MatchState, x : Double, y : Double, z : Double) -> Unit {
+fn Game::show_sweet(self : Game, ms : MatchState, x : Double, y : Double, z : Double) -> Unit {
   ms.has_sweet = true
   ms.sweet_x = x
   ms.sweet_y = y
@@ -767,13 +767,13 @@ fn show_sweet(self : Game, ms : MatchState, x : Double, y : Double, z : Double) 
 }
 
 ///|
-fn hide_sweet(self : Game, ms : MatchState) -> Unit {
+fn Game::hide_sweet(self : Game, ms : MatchState) -> Unit {
   ms.has_sweet = false
   @ffi.host_hide_trail(self.host)
 }
 
 ///|
-fn show_trajectory_trail(self : Game, ms : MatchState) -> Unit {
+fn Game::show_trajectory_trail(self : Game, ms : MatchState) -> Unit {
   let already_bounced = ms.bounces > 0
   let traj = @physics.predict_trajectory(
     ms.ball, ms.surface, 1.0, max_t=4.0, every=0.04, already_bounced~,
@@ -842,14 +842,14 @@ fn show_trajectory_trail(self : Game, ms : MatchState) -> Unit {
 // ---------------- point flow ----------------
 
 ///|
-fn next_point(self : Game, ms : MatchState) -> Unit {
+fn Game::next_point(self : Game, ms : MatchState) -> Unit {
   ms.court_side = if @rules.point_number_in_game(ms.m) % 2 == 0 { Deuce } else { Ad }
   self.position_for_serve(ms)
   self.refresh_score(ms)
 }
 
 ///|
-fn position_for_serve(self : Game, ms : MatchState) -> Unit {
+fn Game::position_for_serve(self : Game, ms : MatchState) -> Unit {
   let sv = server(ms)
   let rc = receiver(ms)
   let sv_sign = match sv {
@@ -902,7 +902,7 @@ fn position_for_serve(self : Game, ms : MatchState) -> Unit {
 }
 
 ///|
-fn start_toss(self : Game, ms : MatchState) -> Unit {
+fn Game::start_toss(self : Game, ms : MatchState) -> Unit {
   if ms.point_start_t < 0.0 {
     ms.point_start_t = ms.time // first serve attempt (lets/2nd serves keep it)
   }
@@ -944,7 +944,7 @@ fn serve_meter_value(t : Double) -> Double {
 }
 
 ///|
-fn execute_serve(
+fn Game::execute_serve(
   self : Game,
   ms : MatchState,
   ty : @shots.ServeType,
@@ -997,7 +997,7 @@ fn execute_serve(
 
 // Practice serve feed: randomized placement so returns vary side to side.
 ///|
-fn prac_random_preset(self : Game) -> @shots.Preset {
+fn Game::prac_random_preset(self : Game) -> @shots.Preset {
   let r = self.rng.uniform()
   if r < 0.34 {
     Wide
@@ -1013,7 +1013,7 @@ fn prac_random_preset(self : Game) -> @shots.Preset {
 // depth, randomized lateral aim. No toss, no serve-box check: it enters play as
 // a live groundstroke the human returns.
 ///|
-fn start_feed(self : Game, ms : MatchState, p : Practice) -> Unit {
+fn Game::start_feed(self : Game, ms : MatchState, p : Practice) -> Unit {
   let cpu = ms.cpu
   let b = ms.ball
   // ball at the CPU's racket: a clean, slow contact so any shot type computes
@@ -1071,7 +1071,7 @@ fn start_feed(self : Game, ms : MatchState, p : Practice) -> Unit {
 
 // Returns true if a stroke was actually made (false on any guard/whiff).
 ///|
-fn attempt_contact(
+fn Game::attempt_contact(
   self : Game,
   ms : MatchState,
   side : @rules.Side,
@@ -1161,7 +1161,7 @@ fn attempt_contact(
 }
 
 ///|
-fn fault(self : Game, ms : MatchState) -> Unit {
+fn Game::fault(self : Game, ms : MatchState) -> Unit {
   @ffi.host_hide_landing(self.host)
   if is_practice_ms(ms) {
     // practice serve feed missed the box: end the rep and re-feed
@@ -1191,7 +1191,7 @@ fn fault(self : Game, ms : MatchState) -> Unit {
 // ---- match-stats helpers (Appendix A.6) ----
 
 ///|
-fn record_winner(self : Game, ms : MatchState, side : @rules.Side) -> Unit {
+fn Game::record_winner(self : Game, ms : MatchState, side : @rules.Side) -> Unit {
   @ffi.host_sfx_crowd_react(self.host, "cheer", 0.7)
   ms.last_end_kind = 0
   match side {
@@ -1201,7 +1201,7 @@ fn record_winner(self : Game, ms : MatchState, side : @rules.Side) -> Unit {
 }
 
 ///|
-fn record_error(self : Game, ms : MatchState, side : @rules.Side) -> Unit {
+fn Game::record_error(self : Game, ms : MatchState, side : @rules.Side) -> Unit {
   @ffi.host_sfx_crowd_react(self.host, "groan", 0.55)
   ms.last_end_kind = 1
   match side {
@@ -1211,7 +1211,7 @@ fn record_error(self : Game, ms : MatchState, side : @rules.Side) -> Unit {
 }
 
 ///|
-fn let_serve(self : Game, ms : MatchState) -> Unit {
+fn Game::let_serve(self : Game, ms : MatchState) -> Unit {
   @ffi.host_banner(self.host, "LET")
   @ffi.host_sfx(self.host, "sfxFault")
   @ffi.host_hide_landing(self.host)
@@ -1219,7 +1219,7 @@ fn let_serve(self : Game, ms : MatchState) -> Unit {
 }
 
 ///|
-fn point_end(self : Game, ms : MatchState, winner : @rules.Side, call_text : String) -> Unit {
+fn Game::point_end(self : Game, ms : MatchState, winner : @rules.Side, call_text : String) -> Unit {
   ms.rally_phase = Over
   ms.point_state = PointOver
   ms.state_timer = 0.0
@@ -1300,7 +1300,7 @@ fn point_end(self : Game, ms : MatchState, winner : @rules.Side, call_text : Str
 }
 
 ///|
-fn process_bounce(self : Game, ms : MatchState, px : Double, pz : Double, speed : Double) -> Unit {
+fn Game::process_bounce(self : Game, ms : MatchState, px : Double, pz : Double, speed : Double) -> Unit {
   @ffi.host_sfx_bounce(self.host, speed, ms.surface_id)
   @ffi.host_bounce_fx(self.host, px, pz, speed, ms.surface_id)
   // Hawk-Eye: a bounce within ~10 cm of the singles sideline/baseline
@@ -1381,7 +1381,7 @@ fn process_bounce(self : Game, ms : MatchState, px : Double, pz : Double, speed 
 }
 
 ///|
-fn camera_mode(self : Game) -> String {
+fn Game::camera_mode(self : Game) -> String {
   // the player-toggled bird's-eye view overrides the serve/rally framing
   if self.camera_overhead {
     return "overhead"
@@ -1401,7 +1401,7 @@ fn camera_mode(self : Game) -> String {
 // ---------------- input ----------------
 
 ///|
-fn confirm_pressed(self : Game) -> Bool {
+fn Game::confirm_pressed(self : Game) -> Bool {
   @ffi.host_was_pressed(self.host, "Enter") || @ffi.host_was_pressed(self.host, "Space")
 }
 
@@ -1409,7 +1409,7 @@ fn confirm_pressed(self : Game) -> Bool {
 // Touch (mobile) shot-type selections, chosen via the on-screen F/T/S picker.
 // These replace the old random pick; the JS side remembers serve and stroke
 // independently (defaults: stroke=Flat, serve=Topspin/"spin").
-fn touch_stroke_type(self : Game) -> @shots.ShotType {
+fn Game::touch_stroke_type(self : Game) -> @shots.ShotType {
   match str_to_shot(@ffi.host_touch_stroke(self.host)) {
     Some(t) => t
     None => Flat
@@ -1417,7 +1417,7 @@ fn touch_stroke_type(self : Game) -> @shots.ShotType {
 }
 
 ///|
-fn touch_serve_type(self : Game) -> @shots.ShotType {
+fn Game::touch_serve_type(self : Game) -> @shots.ShotType {
   match str_to_shot(@ffi.host_touch_serve(self.host)) {
     Some(t) => t
     None => Topspin
@@ -1425,7 +1425,7 @@ fn touch_serve_type(self : Game) -> @shots.ShotType {
 }
 
 ///|
-fn do_serve(self : Game, ms : MatchState, kind : @shots.ShotType) -> Unit {
+fn Game::do_serve(self : Game, ms : MatchState, kind : @shots.ShotType) -> Unit {
   // power is locked from the oscillating meter at the moment the serve key fires
   let power = ms.serve_meter
   let ty = stroke_to_serve(kind)
@@ -1438,7 +1438,7 @@ fn do_serve(self : Game, ms : MatchState, kind : @shots.ShotType) -> Unit {
 // (or the touch SHOT button) is held; releasing fires the swing, a Safety Hit
 // auto-fires before the ball escapes, and releasing out of reach whiffs.
 ///|
-fn update_human_charge(self : Game, ms : MatchState, dt : Double) -> Unit {
+fn Game::update_human_charge(self : Game, ms : MatchState, dt : Double) -> Unit {
   let ph = ms.human
   let live = ms.point_state == Rally &&
     ms.rally_phase == Live &&
@@ -1490,7 +1490,7 @@ fn update_human_charge(self : Game, ms : MatchState, dt : Double) -> Unit {
 }
 
 ///|
-fn fire_charged_swing(self : Game, ms : MatchState, safety : Bool) -> Unit {
+fn Game::fire_charged_swing(self : Game, ms : MatchState, safety : Bool) -> Unit {
   let ph = ms.human
   let b = ms.ball
   let fh = b.px - ph.pos_x >= 0.0
@@ -1509,7 +1509,7 @@ fn fire_charged_swing(self : Game, ms : MatchState, safety : Bool) -> Unit {
 // passed the player horizontally, or it has dropped low and is no longer
 // closing fast. Prevents a held charge from sailing past unhit.
 ///|
-fn should_safety_hit(self : Game, ms : MatchState) -> Bool {
+fn Game::should_safety_hit(self : Game, ms : MatchState) -> Bool {
   ignore(self)
   let ph = ms.human
   let b = ms.ball
@@ -1566,7 +1566,7 @@ pub fn handle_input() -> Unit {
 }
 
 ///|
-fn handle_match_input(self : Game) -> Unit {
+fn Game::handle_match_input(self : Game) -> Unit {
   let h = self.host
   let ms = match self.ms {
     Some(ms) => ms
@@ -1860,7 +1860,7 @@ pub fn fixed_update(dt : Double) -> Unit {
 }
 
 ///|
-fn rally_step(self : Game, ms : MatchState, dt : Double) -> Unit {
+fn Game::rally_step(self : Game, ms : MatchState, dt : Double) -> Unit {
   let b = ms.ball
   if !b.active {
     return
@@ -1924,7 +1924,7 @@ fn rally_step(self : Game, ms : MatchState, dt : Double) -> Unit {
 }
 
 ///|
-fn point_over_step(self : Game, ms : MatchState, dt : Double) -> Unit {
+fn Game::point_over_step(self : Game, ms : MatchState, dt : Double) -> Unit {
   let b = ms.ball
   if b.active {
     ms.events.clear()
