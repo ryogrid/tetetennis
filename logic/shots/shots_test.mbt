@@ -612,7 +612,8 @@ test "flat drive outpaces topspin from the baseline" {
 ///|
 test "volley: any shot type met before the bounce near the net" {
   @assist.set_assist_level(Off)
-  for ty in [Flat, Topspin, Slice, Lob, Drop] {
+  let types : Array[ShotType] = [Flat, Topspin, Slice, Lob, Drop]
+  for ty in types {
     assert_eq(swing_motion(0, 1.0, 3.0, ty, 7.0), "volley")
     assert_eq(swing_motion(1, 1.0, 3.0, ty, 7.0), "") // after a bounce: a stroke
     assert_eq(swing_motion(0, 1.0, 9.0, ty, 7.0), "") // away from the net: a stroke
