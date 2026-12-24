@@ -57,6 +57,10 @@ neutral, so the CPU path and serves are unchanged). **Charge is a bonus, never a
   *same* landing. The solver's net-clearance retry self-limits it, so this adds pace without
   adding outs. Topspin gains ~+27% at full charge; Slice, already low and floaty, is near
   its geometric ceiling and gains little.
+- **Flat drives stay in court** (`solve_drive_capped`, `solver.mbt`): when even the lowest
+  line over the net would carry past the target, the drive first rolls on topspin (up to
+  1200 rpm, +1300 at full charge) and only then gives up pace. Charge therefore still buys
+  pace inside the court, instead of sending the ball long.
 - `perfect_eligible` + the contact quality decide `perfect = q ≥ 0.90`. A Perfect Hit
   multiplies speed ×1.08 and spin ×1.12 and tightens aim (error ×0.6); `Stroke.perfect`
   is returned so the game layer plays the bell (`sfxPerfect`) and a gold cue.

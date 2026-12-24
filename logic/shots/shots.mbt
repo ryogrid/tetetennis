@@ -31,6 +31,22 @@ pub fn shot_def(t : ShotType) -> (Double, Double, Double) {
   }
 }
 
+// How far past its target a flat drive may land before it gives up pace (m):
+// little on a deep ball, where the baseline is close, more on a short one,
+// which keeps its pace instead of dropping dead on the spot.
+///|
+fn flat_long_tol(tz : Double) -> Double {
+  0.35 + 0.17 * @vec.dmax(0.0, @tuning.t.aim_safe_depth - @vec.dabs(tz))
+}
+
+// Topspin a flat drive may roll on to keep a forward or low contact in court
+// before it slows down (rpm). Charging buys more of it, so it still buys pace.
+///|
+let flat_spin_max : Double = 1200.0
+
+///|
+let flat_spin_charge : Double = 1300.0
+
 // Always-on reach grace for the human (m): connect to slightly out-of-position
 // balls (in-reach quality unchanged).
 ///|
@@ -116,6 +132,13 @@ let smash_theta_min : Double = -14.0
 ///|
 let smash_theta_max : Double = 2.0
 
+// Any stroke type met before the bounce near the net is a volley, whichever shot
+// button is held. The one rule for the physics, the label and the motion.
+///|
+pub fn is_volley(bounces : Int, ball_z : Double, volley_forecourt : Double) -> Bool {
+  bounces == 0 && @vec.dabs(ball_z) < volley_forecourt
+}
+
 // Choose the swing motion for animation at swing-start, mirroring the smash/volley
 // contact criteria so the rendered motion matches the shot's physics judgment.
 // `volley_forecourt` lives in the game layer, so it is passed in.
@@ -129,9 +152,7 @@ pub fn swing_motion(
 ) -> String {
   if ty == Flat && ball_y >= smash_height && @vec.dabs(ball_z) < smash_forecourt {
     "smash"
-  } else if bounces == 0 &&
-    @vec.dabs(ball_z) < volley_forecourt &&
-    (ty == Flat || ty == Slice) {
+  } else if is_volley(bounces, ball_z, volley_forecourt) {
     "volley"
   } else {
     ""
@@ -321,12 +342,25 @@ pub fn compute_stroke(
   // human only: soften every bad-contact penalty by lifting quality 20%
   // toward 1 (CPU-driven side P in balance studies is exempt)
   let human = side == @rules.P && !@tuning.cpu_p_active()
-  let q = if human { cq.q + (1.0 - cq.q) * 0.2 } else { cq.q }
+  let q0 = if human { cq.q + (1.0 - cq.q) * 0.2 } else { cq.q }
   let aid = side == @rules.P && @assist.assist_on()
-  let mut typ = shot_type
+  // there is no time to brush up a ball out of the air: a topspin volley is
+  // punched flat
+  let mut typ = if volley && shot_type == Topspin { Flat } else { shot_type }
   if cq.stretched && typ != Slice {
     typ = Lob // forced defensive ball
   }
+  // Smash: a high point in the forecourt hit Flat becomes a downward bomb.
+  // (Only when Flat was asked for: a high topspin volley is still a volley.)
+  let is_smash = shot_type == Flat &&
+    typ == Flat &&
+    ball_y >= smash_height &&
+    @vec.dabs(ball_z) < smash_forecourt
+  let do_volley = volley && !is_smash
+  // A flat groundstroke has the widest hitting zone: it has no spin to bring a
+  // loose contact down, so the same miss of the sweet spot costs it less.
+  let flat_drive = typ == Flat && !is_smash && !do_volley
+  let q = if flat_drive { q0 + (1.0 - q0) * @tuning.t.flat_forgive } else { q0 }
   let z_sign = match side {
     @rules.P => -1.0
     @rules.C => 1.0
@@ -357,7 +391,7 @@ pub fn compute_stroke(
   let mut spin_rpm = 0.0
   match typ {
     Flat => {
-      speed = flat_speed
+      speed = if flat_drive { flat_speed * def_speed_mul } else { flat_speed }
       spin_rpm = 300.0 + 400.0 * q
     }
     Topspin => {
@@ -379,22 +413,18 @@ pub fn compute_stroke(
       spin_rpm = -@physics.slice_rpm(stats.slc) * (0.55 + 0.45 * q) * 0.9
     }
   }
-  // Smash: a high point in the forecourt hit Flat becomes a downward bomb.
-  // Less quality-dependent, so it stays fast even from an awkward overhead.
-  let is_smash = typ == Flat &&
-    ball_y >= smash_height &&
-    @vec.dabs(ball_z) < smash_forecourt
+  // Smash: less quality-dependent, so it stays fast even from an awkward overhead.
   if is_smash {
     speed = @physics.smash_speed(stats.pow) * (0.80 + 0.20 * q) // light q-dependence
     spin_rpm = 200.0 + 200.0 * q
     def_theta_min = smash_theta_min
     def_theta_max = smash_theta_max
   }
-  // Volley: a Flat/Slice taken out of the air in the forecourt is a block/punch
+  // Volley: a ball taken out of the air in the forecourt is a block/punch
   // (restrained power, flatter, very accurate, and charge barely matters). The
   // game layer passes `volley` when the ball has not bounced and is near the net.
-  let do_volley = volley && !is_smash
-  if do_volley {
+  // A lob or drop volley the hitter asked for keeps its own arc.
+  if do_volley && shot_type != Lob && shot_type != Drop {
     speed = speed * 0.80 // restrained block
     def_theta_max = @vec.dmin(def_theta_max, 12.0) // punch flatter
   }
@@ -583,6 +613,8 @@ pub fn compute_stroke(
     theta_min_deg=def_theta_min,
     theta_max_deg=def_theta_max,
     drive=typ == Flat, // speed-priority for flat/smash, control for spin shots
+    long_tol=if typ == Flat && !is_smash { Some(flat_long_tol(tz)) } else { None },
+    spin_max_rad_s=(flat_spin_max + flat_spin_charge * cc) * @physics.rpm_to_rads,
   )
   let mut out_vx = solved.vx
   let mut out_vz = solved.vz

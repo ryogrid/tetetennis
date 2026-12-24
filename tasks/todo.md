@@ -318,3 +318,25 @@ Plan: /home/ryo/.claude/plans/3d-1-mighty-ember.md
   real 0.69 m; the body now steps and lunges to cover the difference.
 - The logic can hit a return up to ~3 m in front of the player. No human pose
   reaches that, so the racket still visibly misses those.
+
+## Flat drive, net volleys, reach sphere
+
+- [x] Flat groundstroke: wider hitting zone, more pace, stays in from forward contacts
+- [x] Any stroke before the bounce near the net is a volley
+- [x] Reach sphere around the player near the net
+- [x] Verified in the MoonBit simulator before the values were applied
+
+### Review
+
+- Root cause of "flat is too strict": the drive solver kept full pace whatever the
+  contact, so a charged flat from z = 6 m at waist height landed in 6 % of the time (0 %
+  from 5 m and closer, 100 % for topspin). `flat_speed_mul` was also never applied.
+- Contact sweep after the change (ideal width, 8 depths x 7 heights below 2 m, 3 charges):
+  every flat groundstroke cell is at 95 % or more.
+- Human-path matches, scripted player hitting one shot type, points in which it hit a
+  stroke, normal difficulty: flat 13 % -> 37 % won, topspin 34 % -> 33 %. Same picture on
+  easy and hard. 1.15 / 1.25 / 1.35 / 1.45 were compared; 1.45 is the first that beats topspin.
+- CPU vs CPU, flat only against topspin only: 28 % -> 47 % of points. The serve was slowed
+  for this study (`serve_speed_min/max` 14/22): at the default pace 86 % of points
+  end on the serve, so the match runner says little about strokes.
+- Goldens regenerated: strokes and volleys changed on purpose.

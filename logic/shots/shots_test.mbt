@@ -190,7 +190,7 @@ test "drop shot: slower and lands shorter than a slice, and clears into court" {
 }
 
 // Output launch speed of a stroke at a given charge power_mul / perfect flag,
-// from an ideal forecourt contact (q ~ 1) with a fixed seed.
+// from an ideal contact (q ~ 1) with a fixed seed.
 // (overcharge parameter removed; power_mul now scales linearly with charge.)
 ///|
 fn charged_stroke(
@@ -198,7 +198,7 @@ fn charged_stroke(
   perfect_eligible : Bool,
 ) -> (Double, Bool) {
   let r = compute_stroke(
-    0.0, 6.0, 0.5, @physics.ideal_contact_h, 6.0, 0.0, 2.0, 6.0, test_stats, Flat,
+    0.0, 11.2, 0.5, @physics.ideal_contact_h, 11.0, 0.0, 2.0, 6.0, test_stats, Flat,
     0.0, 0.0, @rules.P, @rng.Gauss::new(3), power_mul~, perfect_eligible~,
   )
   match r {
@@ -351,7 +351,7 @@ test "smash: a high forecourt flat is much faster than a high baseline flat" {
   let (bl_sp, bl_f) = flat_stroke(1.8, 11.0) // high point, baseline -> weak flat
   assert_true(sm_f) // forecourt overhead is a smash
   assert_true(!bl_f) // the baseline high ball is not
-  assert_true(sm_sp > bl_sp * 1.18) // and the smash is clearly faster
+  assert_true(sm_sp > bl_sp * 1.10) // and the smash is clearly faster
 }
 
 // Mean launch speed and mean |landing x| of a forecourt Flat, with/without the
@@ -521,25 +521,30 @@ test "charge adds pace to topspin without extra outs" {
 }
 
 // Mean outgoing speed + landing-in rate of a Flat drive from a given contact
-// depth, aimed at (aim_x, aim_depth). Player stands next to the ball.
+// depth and height, `side` metres from the player, at charge `cc`.
 ///|
-fn flat_attack(contact_z : Double, aim_x : Double, aim_depth : Double) -> (Double, Double) {
+fn flat_attack(
+  contact_z : Double,
+  height : Double,
+  side : Double,
+  cc : Double,
+) -> (Double, Double) {
   let g = @rng.Gauss::new(321)
   let mut sp = 0.0
   let mut inn = 0
   let mut n = 0
   for _i = 0; _i < 300; _i = _i + 1 {
     let r = compute_stroke(
-      0.0, contact_z + 0.2, 0.5, @physics.ideal_contact_h, contact_z, 0.0, 2.0,
-      6.0, test_stats, Flat, aim_x, aim_depth, @rules.P, g,
+      0.0, contact_z + 0.2, side, height, contact_z, 0.0, 2.0, 6.0, test_stats,
+      Flat, 0.0, 0.0, @rules.P, g, power_mul=1.0 + 0.5 * cc, charge_cc=cc,
     )
     match r {
       Some(s) => {
         n = n + 1
         sp = sp + @vec.hypot3(s.vx, s.vy, s.vz)
         let b = @physics.make_ball()
-        b.px = 0.5
-        b.py = @physics.ideal_contact_h
+        b.px = side
+        b.py = height
         b.pz = contact_z
         b.vx = s.vx
         b.vy = s.vy
@@ -568,13 +573,61 @@ fn flat_attack(contact_z : Double, aim_x : Double, aim_depth : Double) -> (Doubl
 ///|
 test "shallow-contact flat is a put-away" {
   @assist.set_assist_level(Off)
-  // a flat drive off a short ball (forecourt contact) comes back markedly
-  // faster than the same flat from the baseline, and still lands in the large
-  // majority of the time -- a genuine put-away, not an auto-error.
-  let (base_sp, _) = flat_attack(11.2, 0.0, 1.0)
-  let (fc_sp, fc_in) = flat_attack(5.0, 0.0, 1.0)
-  assert_true(fc_sp > base_sp * 1.20) // clearly stronger short-ball pace
-  assert_true(fc_in > 0.5) // and it still lands in
+  // a flat drive off a short ball that sits up comes back markedly faster than
+  // the same flat from the baseline, and still lands in.
+  let (base_sp, _) = flat_attack(11.2, 1.2, 0.5, 0.0)
+  let (fc_sp, fc_in) = flat_attack(5.0, 1.2, 0.5, 0.0)
+  assert_true(fc_sp > base_sp * 1.15) // clearly stronger short-ball pace
+  assert_true(fc_in > 0.9) // and it still lands in
+}
+
+///|
+test "flat drive: a low, forward, charged contact stays in court" {
+  @assist.set_assist_level(Off)
+  // these used to sail long every time: the drive kept full pace however much
+  // it had to be lifted over the net
+  for z in [9.5, 8.0, 6.0, 4.5] {
+    for h in [0.5, 0.85] {
+      let (_, in_full) = flat_attack(z, h, 0.65, 1.0)
+      let (_, in_half) = flat_attack(z, h, 0.65, 0.5)
+      assert_true(in_full > 0.9)
+      assert_true(in_half > 0.9)
+    }
+  }
+  // charging still buys pace there
+  let (sp0, _) = flat_attack(6.0, 0.85, 0.65, 0.0)
+  let (sp1, _) = flat_attack(6.0, 0.85, 0.65, 1.0)
+  assert_true(sp1 > sp0 * 1.05)
+}
+
+///|
+test "flat drive outpaces topspin from the baseline" {
+  @assist.set_assist_level(Off)
+  let (flat_sp, flat_in) = flat_attack(11.2, @physics.ideal_contact_h, 0.5, 0.0)
+  let (top_sp, _) = shot_out(Topspin, 11.2, 0.0, 0.0, 1.0, 0.0)
+  assert_true(flat_sp > top_sp * 1.25)
+  assert_true(flat_in > 0.9)
+}
+
+///|
+test "volley: any shot type met before the bounce near the net" {
+  @assist.set_assist_level(Off)
+  let types : Array[ShotType] = [Flat, Topspin, Slice, Lob, Drop]
+  for ty in types {
+    assert_eq(swing_motion(0, 1.0, 3.0, ty, 7.0), "volley")
+    assert_eq(swing_motion(1, 1.0, 3.0, ty, 7.0), "") // after a bounce: a stroke
+    assert_eq(swing_motion(0, 1.0, 9.0, ty, 7.0), "") // away from the net: a stroke
+  }
+  let hit = (ty : ShotType, h : Double) => compute_stroke(
+    0.0, 3.2, 0.6, h, 3.0, 0.0, 0.0, 14.0, test_stats, ty, 0.0, 0.0, @rules.P,
+    @rng.Gauss::new(5), volley=true,
+  ).unwrap()
+  assert_true(hit(Topspin, 1.0).volley)
+  assert_true(hit(Topspin, 1.0).shot_type == Flat) // punched, not brushed
+  assert_true(hit(Topspin, 2.2).volley) // overhead too, like its motion
+  assert_true(hit(Flat, 2.2).smash)
+  assert_true(hit(Lob, 1.0).volley)
+  assert_true(hit(Lob, 1.0).vy > hit(Topspin, 1.0).vy + 3.0) // a lob volley still goes up
 }
 
 ///|

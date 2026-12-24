@@ -220,6 +220,117 @@ fn solve_drive(
   }
 }
 
+// ---- solve_drive_capped: the fastest drive that still lands ----
+
+///|
+let drive_slowdown : Double = 0.94 // pace kept per retry
+
+///|
+let drive_retries : Int = 20 // 0.94^20: down to about 30% pace, then give up
+
+///|
+let drive_spin_step : Double = 300.0 * @math.PI / 30.0 // topspin tried first (rad/s)
+
+///|
+let drive_theta_max : Double = 34.0 // same ceiling as solve_drive (deg)
+
+// A low or forward contact has to be lifted over the net, and at full pace that
+// lift can carry past the baseline however well the ball is met. Find the lowest
+// line over the net. While even that one flies more than `long_tol` past the
+// target, roll over the ball a little more (up to `spin_max`), and only then take
+// pace off. Finally raise the line as far as the target allows.
+///|
+fn solve_drive_capped(
+  from_x : Double, from_y : Double, from_z : Double,
+  target_x : Double, target_z : Double,
+  speed : Double, spin_rad_s : Double,
+  net_margin : Double, side_sign : Double, long_tol : Double, spin_max : Double,
+) -> Shot {
+  let dx = target_x - from_x
+  let dz = target_z - from_z
+  let want = @vec.dmax(@vec.hypot2(dx, dz), 1.0e-6)
+  let dir_x = dx / want
+  let dir_z = dz / want
+  let mut spin = spin_rad_s
+  // the net is higher away from the middle, where a crosscourt ball passes it
+  let net_x = if @vec.dabs(dz) > 1.0e-6 { from_x - dx * from_z / dz } else { from_x }
+  let need = net_height(net_x) + net_margin
+  let launch = (v : Double, deg : Double) => {
+    let th = deg * @math.PI / 180.0
+    let vh = v * @math.cos(th)
+    (dir_x * vh, v * @math.sin(th), dir_z * vh)
+  }
+  let clears = (v : Double, deg : Double) => {
+    let (vx, vy, vz) = launch(v, deg)
+    let (sx, sy, sz) = spin_axis(dir_x, dir_z, spin)
+    match net_cross_y(from_x, from_y, from_z, vx, vy, vz, sx, sy, sz) {
+      Some(yc) => yc >= need
+      None => false
+    }
+  }
+  let carry = (v : Double, deg : Double) => {
+    let (vx, vy, vz) = launch(v, deg)
+    let (sx, sy, sz) = spin_axis(dir_x, dir_z, spin)
+    match sim_flight(from_x, from_y, from_z, vx, vy, vz, sx, sy, sz) {
+      Some((lx, lz)) => @vec.hypot2(lx - from_x, lz - from_z)
+      None => 1.0e9
+    }
+  }
+  // lowest elevation (to 1/8 degree) over the net, searching up from `from_deg`
+  let lowest = (v : Double, from_deg : Double) => {
+    let mut deg = from_deg
+    while deg <= drive_theta_max && !clears(v, deg) {
+      deg = deg + 1.0
+    }
+    if deg > drive_theta_max {
+      None
+    } else {
+      let mut step = 0.5
+      while step > 0.1 {
+        if clears(v, deg - step) {
+          deg = deg - step
+        }
+        step = step * 0.5
+      }
+      Some(deg)
+    }
+  }
+  let mut v = speed
+  let mut deg = match lowest(v, -32.0) {
+    Some(d) => d
+    None =>
+      return solve_drive(
+        from_x, from_y, from_z, target_x, target_z, speed, spin_rad_s, net_margin,
+        side_sign,
+      )
+  }
+  // a dipping or slower ball needs a steeper line, so the search resumes where it was
+  while spin < spin_max && carry(v, deg) > want + long_tol {
+    spin = @vec.dmin(spin + drive_spin_step, spin_max)
+    deg = lowest(v, deg).unwrap_or(deg)
+  }
+  for _i = 0; _i < drive_retries && carry(v, deg) > want + long_tol; _i = _i + 1 {
+    match lowest(v * drive_slowdown, deg) {
+      Some(d) => {
+        v = v * drive_slowdown
+        deg = d
+      }
+      None => break // too slow to get over the net at all
+    }
+  }
+  let mut step = 4.0
+  while step > 0.1 {
+    if deg + step <= drive_theta_max && carry(v, deg + step) <= want {
+      deg = deg + step
+    } else {
+      step = step * 0.5
+    }
+  }
+  let (vx, vy, vz) = launch(v, deg)
+  let (sx, sy, sz) = spin_axis(dir_x, dir_z, spin)
+  { vx, vy, vz, sx, sy, sz, theta: deg * @math.PI / 180.0, speed: v }
+}
+
 // ---- solve_control: converge to target, net check with fallback ----
 
 // Analytic initial velocity from a drag-free parabola.
@@ -394,7 +505,9 @@ fn solve_control(
 // ---- public solve_shot (dispatcher) ----
 
 // Solve a shot. Uses solve_drive when the theta band includes downward angles
-// (flat/smash), otherwise solve_control (topspin/slice/lob/drop).
+// (flat/smash), otherwise solve_control (topspin/slice/lob/drop). A drive given a
+// `long_tol` adds topspin up to `spin_max_rad_s`, then gives up pace, rather than
+// land further than that past its target.
 ///|
 pub fn solve_shot(
   from_x~ : Double,
@@ -408,6 +521,8 @@ pub fn solve_shot(
   theta_min_deg~ : Double,
   theta_max_deg~ : Double,
   drive~ : Bool = false,
+  long_tol~ : Double? = None,
+  spin_max_rad_s~ : Double = 0.0,
 ) -> Shot {
   // solve_drive (speed-priority): flat/smash — speed matters, depth varies
   // solve_control (landing-priority): topspin, slice, lob, drop, serves
@@ -427,7 +542,12 @@ pub fn solve_shot(
   let apex = @vec.dmax(1.8, @vec.dmin(5.0, 1.8 + (theta_max_deg - 10.0) * 0.07))
 
   if is_drive {
-    solve_drive(from_x, from_y, from_z, target_x, target_z, speed, spin_rad_s, net_margin, side_sign)
+    match long_tol {
+      Some(tol) =>
+        solve_drive_capped(from_x, from_y, from_z, target_x, target_z, speed, spin_rad_s, net_margin, side_sign, tol, spin_max_rad_s)
+      None =>
+        solve_drive(from_x, from_y, from_z, target_x, target_z, speed, spin_rad_s, net_margin, side_sign)
+    }
   } else {
     solve_control(from_x, from_y, from_z, target_x, target_z, speed, apex, spin_rad_s, net_margin, side_sign)
   }

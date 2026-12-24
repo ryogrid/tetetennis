@@ -156,7 +156,8 @@ speed *= clamp(mul, 0.6, 1.05)        // Flat / flat volley only
   clarity): per-type base speed → charge/perfect/jam/counter → depth mul →
   shallow-contact boost (`shallow_speed_mul`: 1.0 at the baseline →
   `shallow_speed_mid` 1.20 at the service line → `shallow_speed_net` 1.70 at
-  the net) → `ball_speed_scale`. The boost is deliberately strong so a short
+  the net) → `ball_speed_scale`. Flat groundstrokes start from `flat_speed_mul`
+  (1.45), and the solver caps the result to what still lands. The boost is deliberately strong so a short
   ball can be put away for a stroke winner: a clean forecourt (z≈5) flat
   drive comes back ~1.3× faster than the same shot from the baseline. For
   **Flat** the boost multiplies requested speed (drive solver). For

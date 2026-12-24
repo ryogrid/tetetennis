@@ -111,11 +111,18 @@ with both hands):
 - A **blue circle** on the court shows your horizontal reach area. It turns
   **pink** and a subtle rising tone plays when the incoming ball enters your
   striking range — a quick cue that it's time to swing.
+- Near the net a **reach sphere** also surrounds your player, in the same colours.
+  If a smash misses and the sphere never turned pink, the ball was out of reach;
+  if it did, the swing was early or late.
+- Near the net, any stroke that takes the ball **before it bounces** is a volley,
+  whichever shot key is held.
 - Serve power/accuracy depends on locking the power meter in the green band.
 
 ## Shot types
 
-- **Flat** — fastest ball on a low line; shallow, skidding bounce.
+- **Flat** — clearly the fastest ball, on a low line with a skidding bounce, and
+  the most forgiving of an off-centre hit. A low or forward contact is rolled over
+  the net with a little topspin and less pace instead of sailing long.
 - **Topspin** — slower off the racket but arcs high over the net and dips
   sharply (Magnus effect: the same launch without spin would fly ~2.8 m
   deeper), then kicks up off the bounce.
