@@ -146,8 +146,8 @@ Ball pace is globally scaled (`pace` in `logic/physics/constants.mbt`, 0.64) to
 
 Serves: **flat** is the cannonball; **kick** clears the net high and dives
 into the box (the safe second serve); **slice** curves visibly toward the
-receiver's right. The CPU serves like a player: flat (sometimes slice) on
-first serve, kick on second.
+receiver's right. The CPU serves like a player: mostly flat first
+serves mixed with slice and the odd kick, safer kicks and slices on the second.
 
 ## Court
 
@@ -175,8 +175,12 @@ every stroke headless and checks contact, foot sliding and joint limits.
 ## Difficulty
 
 Pick **Easy / Normal / Hard** on the setup screen. Difficulty changes only the
-CPU's brain — reaction time, read accuracy, swing timing, shot selection risk,
-serve toss quality, and a touch of foot speed — never the player model stats.
+CPU's brain — reaction time, read accuracy, swing timing, serve toss quality, a
+touch of foot speed and, above all, how it thinks — never the player model stats.
+Easy hits down the middle, misjudges some balls and tightens up on big points.
+Normal plays combinations now and then and starts to notice your weaker side.
+Hard builds points, goes for the wing that fails you, covers your favourite
+reply and follows good approaches to the net.
 
 ## Development
 

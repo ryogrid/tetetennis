@@ -122,6 +122,7 @@ fn p_ai_ctx(ms : MatchState) -> @ai.AiCtx {
     cpu_swinging: ms.human.swinging,
     human_x: -ms.cpu.pos_x,
     human_z: -ms.cpu.pos_z,
+    human_vx: -ms.cpu.vel_x,
     game_time: ms.time,
     can_hit: b.active && ms.last_hit_by == Some(@rules.C),
     bounced: ms.bounces > 0,

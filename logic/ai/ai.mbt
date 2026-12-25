@@ -1,5 +1,5 @@
 // CPU brain: exact physics prediction degraded by stat- and difficulty-driven
-// error. Ported from old/src/ai.js. The JS `ctx.requestSwing` callback becomes
+// error; what it decides to do with the ball is in tactics.mbt. Ported from old/src/ai.js. The JS `ctx.requestSwing` callback becomes
 // a swing request on the returned AiMove.
 
 ///|
@@ -32,7 +32,7 @@ pub(all) struct Difficulty {
   react : Double
   speed_mul : Double
   serve_q : Double
-  choice_noise : Double
+  choice_noise : Double // randomness of a shot choice (softmax temperature)
 }
 
 ///|
@@ -46,7 +46,7 @@ pub let difficulties : Array[Difficulty] = [
     react: 0.55,
     speed_mul: 0.70,
     serve_q: -0.10,
-    choice_noise: 0.45,
+    choice_noise: 0.20,
   },
   {
     id: "normal",
@@ -57,7 +57,7 @@ pub let difficulties : Array[Difficulty] = [
     react: 0.22,
     speed_mul: 1.0,
     serve_q: 0.0,
-    choice_noise: 0.25,
+    choice_noise: 0.15,
   },
   {
     id: "hard",
@@ -68,7 +68,7 @@ pub let difficulties : Array[Difficulty] = [
     react: 0.06,
     speed_mul: 1.10,
     serve_q: 0.08,
-    choice_noise: 0.12,
+    choice_noise: 0.10,
   },
 ]
 
@@ -87,6 +87,8 @@ pub(all) struct Ai {
   stats : @shots.Stats
   style : String
   diff : Difficulty
+  skill : Skill
+  mind : Mind
   mut pred_stamp : Int
   mut has_pred : Bool
   mut pred_x : Double
@@ -97,6 +99,12 @@ pub(all) struct Ai {
   mut plan_type : @shots.ShotType
   mut plan_aim_x : Double
   mut plan_aim_depth : Double
+  mut plan_charge : Double
+  mut plan_follow : Bool
+  mut plan_x : Double // where the ball is meant to land
+  mut plan_scramble : Bool
+  mut planned_human_x : Double // the opponent when the plan was made
+  mut planned_human_z : Double
   mut committed : Bool
   mut react_at : Double
   mut next_predict_at : Double
@@ -134,6 +142,8 @@ pub fn create_ai(character : @shots.Character, difficulty_id : String) -> Ai {
     stats: character.stats,
     style: character.style,
     diff: d,
+    skill: skill_by_id(difficulty_id),
+    mind: new_mind(),
     pred_stamp: -1,
     has_pred: false,
     pred_x: 0.0,
@@ -144,6 +154,12 @@ pub fn create_ai(character : @shots.Character, difficulty_id : String) -> Ai {
     plan_type: Flat,
     plan_aim_x: 0.0,
     plan_aim_depth: 0.0,
+    plan_charge: 0.0,
+    plan_follow: false,
+    plan_x: 0.0,
+    plan_scramble: false,
+    planned_human_x: 0.0,
+    planned_human_z: 0.0,
     committed: false,
     react_at: 0.0,
     next_predict_at: 0.0,
@@ -217,6 +233,7 @@ pub(all) struct AiCtx {
   cpu_swinging : Bool
   human_x : Double
   human_z : Double
+  human_vx : Double
   game_time : Double
   can_hit : Bool
   bounced : Bool
@@ -231,6 +248,7 @@ pub(all) struct AiMove {
   swing_type : @shots.ShotType
   swing_aim_x : Double
   swing_aim_depth : Double
+  swing_charge : Double // 0..1, extra pace and spin like a charged human swing
 }
 
 ///|
@@ -238,6 +256,10 @@ struct StrokePlan {
   type_ : @shots.ShotType
   aim_x : Double
   aim_depth : Double
+  charge : Double
+  follow : Bool // go to the net behind it
+  tx : Double // x of the target
+  scramble : Bool // hit on the run
 }
 
 // Tactical shot vs the human's court position (Appendix A.5): lob a net-rusher,
@@ -256,9 +278,9 @@ fn tactical_shot_type(
   diff_id : String,
 ) -> @shots.ShotType? {
   let p = (match diff_id {
-    "hard" => 0.8
-    "easy" => 0.35
-    _ => 0.6
+    "hard" => 0.5 // often enough to be a threat, not so often that it is a habit
+    "easy" => 0.25
+    _ => 0.4
   }) *
     @tuning.t.ai_tactical_scale
   if human_z < net_play_z {
@@ -278,174 +300,6 @@ fn tactical_shot_type(
   }
 }
 
-///|
-fn choose_stroke(ai : Ai, ctx : AiCtx, pred_x : Double, pred_z : Double, rng : @rng.Gauss) -> StrokePlan {
-  let stats = ai.stats
-  let bias = style_bias(ai.style)
-  let human_x = ctx.human_x
-  let human_z = ctx.human_z
-  let aggr = (stats.pow + stats.srv) / 200.0
-  let cons = stats.ctl / 100.0
-  let run_dist = @vec.hypot2(pred_x - ctx.cpu_x, pred_z - ctx.cpu_z)
-  let stretch = @vec.dmin(run_dist / 6.0, 1.0)
-
-  // 9-target cells (design_docs/ball-control-and-aiming.md): the AI picks
-  // among the same discrete targets the human aims with, in the hitter's
-  // frame (mirror-invariant, so CPU-vs-CPU side P needs no un-mirroring).
-  let cells = [
-    (-1.0, 1.0),
-    (0.0, 1.0),
-    (1.0, 1.0),
-    (-1.0, 0.0),
-    (0.0, 0.0),
-    (1.0, 0.0),
-    (-1.0, -1.0),
-    (0.0, -1.0),
-    (1.0, -1.0),
-  ]
-  // Balance-study policy: Slice on the return of serve, else a single forced
-  // type; otherwise the normal Flat/Topspin/Slice choice. When forced, the
-  // tactical Lob/Drop override below is skipped so "Topspin only" is literal.
-  let return_forced = ctx.is_return && ai.return_slice
-  let policy_forced = return_forced ||
-    (match ai.forced_type {
-      Some(_) => true
-      None => false
-    })
-  let types : Array[@shots.ShotType] = if return_forced {
-    [Slice]
-  } else {
-    match ai.forced_type {
-      Some(ft) => [ft]
-      None => [Flat, Topspin, Slice]
-    }
-  }
-  let mut best_u = -1.0e18
-  let mut best_type : @shots.ShotType = Flat
-  let mut best_cx = 0.0
-  let mut best_cz = 0.0
-  for cell in cells {
-    let cx = cell.0
-    let cz = cell.1
-    let corner = if cx != 0.0 && cz != 0.0 { 1.0 } else { 0.0 }
-    let short_ = if cz < 0.0 { 1.0 } else { 0.0 }
-    for ty in types {
-      // absolute landing coordinates: the AI plans as side C (hitter's
-      // right = -x), matching compute_stroke's hitter-frame mapping
-      let (x_right, depth) = @shots.rally_cell_target(cx, cz, ty)
-      let tgx = -x_right
-      let tgz = depth
-      let open = @vec.hypot2(tgx - human_x, tgz - human_z) / 10.0
-      let type_bias = match ty {
-        Flat => bias.flat
-        Topspin => bias.topspin
-        Slice => bias.slice
-        _ => 0.0
-      }
-      let flat_term = match ty {
-        Flat => 0.35
-        _ => 0.0
-      }
-      let topspin_term = match ty {
-        Topspin => 0.30
-        _ => 0.0
-      }
-      let u = open +
-        aggr * (corner * 0.35 + flat_term) +
-        cons * (topspin_term + (if @vec.dabs(tgx) < 2.0 { 0.15 } else { 0.0 })) -
-        stretch * ((match ty { Flat => 0.5; _ => 0.0 }) + corner * 0.4 + short_ * 0.25) * 1.1 -
-        // rally deep by default: a short ball is a tactical exception (the drop
-        // override handles the deliberate case), not a reflex vs a deep camper
-        short_ * (0.5 + 0.25 * @vec.clampd((@vec.dabs(pred_z) - 9.0) / 3.0, 0.0, 1.0)) +
-        type_bias +
-        corner * bias.corner +
-        short_ * bias.short_ +
-        rng.uniform() * ai.diff.choice_noise
-      if u > best_u {
-        best_u = u
-        best_type = ty
-        best_cx = cx
-        best_cz = cz
-      }
-    }
-  }
-  let default_plan : StrokePlan = {
-    type_: best_type,
-    aim_x: best_cx,
-    aim_depth: best_cz,
-  }
-  if policy_forced {
-    return default_plan
-  }
-  // tactical override: lob a net-rusher (safe row — a line-hugging lob under
-  // pressure would gift outs), drop on a deep camper (down row)
-  match tactical_shot_type(human_z, rng.uniform(), ai.diff.id) {
-    Some(Lob) => { type_: Lob, aim_x: best_cx, aim_depth: 0.0 }
-    Some(Drop) => { type_: Drop, aim_x: best_cx, aim_depth: -1.0 }
-    _ => default_plan
-  }
-}
-
-///|
-pub(all) struct ServePlan {
-  type_ : @shots.ServeType
-  preset : @shots.Preset // lateral tactic (box frame); converted via preset_aim_x
-  row : Double // depth row cell: 1 deep / 0 safe / -1 short
-  power : Double // serve power-meter value [0,1]
-}
-
-///|
-pub fn choose_serve(ai : Ai, is_second : Bool, rng : @rng.Gauss) -> ServePlan {
-  let stats = ai.stats
-  let style = ai.style
-  let diff = ai.diff
-  let r = rng.uniform()
-  let mut type_ : @shots.ServeType = ServeFlat
-  let mut preset : @shots.Preset = Body
-  if is_second {
-    type_ = ServeKick
-    preset = Body
-  } else {
-    let slice_p = if style == "slicer" {
-      0.35
-    } else if style == "server" {
-      0.25
-    } else {
-      0.15
-    }
-    type_ = if r < slice_p { ServeSlice } else { ServeFlat }
-    let r2 = rng.uniform()
-    let wide_p = if diff.id == "hard" { 0.45 } else { 0.4 }
-    let t_p = if diff.id == "hard" { 0.45 } else { 0.35 }
-    preset = if r2 < wide_p {
-      Wide
-    } else if r2 < wide_p + t_p {
-      T
-    } else {
-      Body
-    }
-  }
-  // depth row: first serves go line-ギリギリ deep sometimes (by difficulty);
-  // second serves always take the safe row
-  let deep_p = if is_second {
-    0.0
-  } else if diff.id == "hard" {
-    0.5
-  } else if diff.id == "easy" {
-    0.1
-  } else {
-    0.3
-  }
-  let row = if rng.uniform() < deep_p { 1.0 } else { 0.0 }
-  // aggressive (higher power) first serve; safer (lower power) second serve
-  let base = (if is_second { 0.58 } else { 0.74 }) + diff.serve_q
-  let power = @vec.dmax(
-    0.4,
-    @vec.dmin(0.98, base + 0.18 * rng.uniform() * (0.5 + stats.ctl / 200.0)),
-  )
-  { type_, preset, row, power }
-}
-
 // Time to cover `dist` from rest with limited accel, then top speed.
 ///|
 fn travel_time(dist : Double, vmax : Double, accel : Double) -> Double {
@@ -459,16 +313,21 @@ fn travel_time(dist : Double, vmax : Double, accel : Double) -> Double {
 
 // Pick the most comfortable reachable contact point, else the least-bad one.
 ///|
-fn pick_intercept(ai : Ai, ctx : AiCtx, opts : Array[@physics.PosT]) -> @physics.PosT? {
+fn pick_intercept(
+  ai : Ai,
+  ctx : AiCtx,
+  opts : Array[@physics.PosT],
+  bounce_t : Double,
+) -> (@physics.PosT, Double)? {
   if opts.length() == 0 {
     return None
   }
   let vmax = @physics.run_speed(ai.stats.spd) * ai.diff.speed_mul
   let accel = @physics.run_accel(ai.stats.spd) * ai.diff.speed_mul
   let z_reach = @physics.player_z_max - 0.4
-  let mut best : @physics.PosT? = None
+  let mut best : (@physics.PosT, Double)? = None
   let mut best_u = -1.0e18
-  let mut fallback : @physics.PosT? = None
+  let mut fallback : (@physics.PosT, Double)? = None
   let mut fallback_bad = 1.0e18
   for p in opts {
     let dist = @vec.hypot2(p.x - ctx.cpu_x, p.z - ctx.cpu_z)
@@ -476,16 +335,19 @@ fn pick_intercept(ai : Ai, ctx : AiCtx, opts : Array[@physics.PosT]) -> @physics
     let spare = p.t - arrive
     let in_bounds = @vec.dabs(p.z) <= z_reach
     if spare >= 0.05 && in_bounds {
-      let u = -@vec.dabs(p.y - @physics.ideal_contact_h) + @vec.dmin(spare, 0.6) * 0.5
+      let mut u = -@vec.dabs(p.y - @physics.ideal_contact_h) + @vec.dmin(spare, 0.6) * 0.5
+      if p.t < bounce_t {
+        u = u + 0.6 // at the net, take it early
+      }
       if u > best_u {
         best_u = u
-        best = Some(p)
+        best = Some((p, spare))
       }
     } else {
       let bad = (if in_bounds { 0.0 } else { 10.0 }) + @vec.dmax(0.0, -spare)
       if bad < fallback_bad {
         fallback_bad = bad
-        fallback = Some(p)
+        fallback = Some((p, spare))
       }
     }
   }
@@ -511,14 +373,14 @@ fn seek(from_x : Double, from_z : Double, to_x : Double, to_z : Double, deadzone
 ///|
 pub fn update_ai(ai : Ai, ctx : AiCtx, rng : @rng.Gauss) -> AiMove {
   let ball = ctx.ball
-  let no_swing : AiMove = { x: 0.0, z: 0.0, swing: false, swing_type: Flat, swing_aim_x: 0.0, swing_aim_depth: 0.0 }
+  let no_swing : AiMove = { x: 0.0, z: 0.0, swing: false, swing_type: Flat, swing_aim_x: 0.0, swing_aim_depth: 0.0, swing_charge: 0.0 }
   let incoming = ball.active && ctx.can_hit
   if !incoming {
     ai.has_pred = false
     ai.pred_stamp = -1
-    ai.home_x = @vec.dmax(-2.0, @vec.dmin(2.0, ctx.human_x * -0.2))
-    // after a net rush the AI holds a forward home position; else the baseline
-    ai.home_z = if ai.at_net { -6.5 } else { -12.3 }
+    let (hx, hz) = waiting_spot(ai, ctx.human_x)
+    ai.home_x = hx
+    ai.home_z = hz
     let (mx, mz) = seek(ctx.cpu_x, ctx.cpu_z, ai.home_x, ai.home_z, 0.25)
     return { ..no_swing, x: mx, z: mz }
   }
@@ -530,7 +392,19 @@ pub fn update_ai(ai : Ai, ctx : AiCtx, rng : @rng.Gauss) -> AiMove {
     ai.next_predict_at = 0.0
     ai.err_x = rng.draw()
     ai.err_z = rng.draw()
-    ai.swing_jitter = rng.draw() * 0.045 * (1.15 - ai.stats.ctl / 100.0) * ai.diff.jitter
+    ai.swing_jitter = rng.draw() *
+      0.045 *
+      (1.15 - ai.stats.ctl / 100.0) *
+      ai.diff.jitter *
+      tightness(ai)
+    if ai.mind.noted != ctx.ball_stamp {
+      ai.mind.noted = ctx.ball_stamp
+      note_answer(ai.mind, false) // they got it back
+      match @physics.predict_landing(ball, ctx.surface) {
+        Some(l) => note_direction(ai.mind, ball.px, l.x)
+        None => ()
+      }
+    }
     ai.has_pred = false
     ai.has_plan = false
     ai.committed = false
@@ -562,19 +436,20 @@ pub fn update_ai(ai : Ai, ctx : AiCtx, rng : @rng.Gauss) -> AiMove {
         None => ai.landing_out = false
       }
     }
+    // near the net it looks for a volley too
+    let volley = !ctx.bounced && @vec.dabs(ctx.cpu_z) < 8.5
     let pick = if ai.landing_out {
       None
     } else {
-      pick_intercept(
-        ai,
-        ctx,
-        @physics.sample_hit_points(
-          ball, ctx.surface, -1.0, max_t=6.0, every=0.06, already_bounced=ctx.bounced,
-        ),
+      let (opts, bounce_t) = @physics.sample_hit_points(
+        ball, ctx.surface, -1.0, max_t=6.0, every=0.06, already_bounced=ctx.bounced,
+        volley~,
       )
+      pick_intercept(ai, ctx, opts, bounce_t)
+      |> Option::map(fn(ps) { (ps.0, ps.1, ps.0.t < bounce_t) })
     }
     match pick {
-      Some(p) => {
+      Some((p, spare, air)) => {
         let pos_err = 0.7 * (1.0 - ai.stats.ctl / 100.0) * ai.diff.pos_err
         let shrink = @vec.dmax(0.25, @vec.dmin(1.0, p.t / 1.2))
         ai.pred_x = p.x + ai.err_x * pos_err * 0.5 * shrink
@@ -582,17 +457,35 @@ pub fn update_ai(ai : Ai, ctx : AiCtx, rng : @rng.Gauss) -> AiMove {
         ai.pred_z = p.z + ai.err_z * pos_err * 0.3 * shrink
         ai.pred_t_abs = ctx.game_time + p.t
         ai.has_pred = true
+        let pace = @vec.hypot3(ball.vx, ball.vy, ball.vz)
         // decide whether to rush the net on this (short, slow) chance ball
-        ai.at_net = should_rush_net(
-          ai.stats.net,
-          ai.pred_z,
-          @vec.hypot3(ball.vx, ball.vy, ball.vz),
-        )
+        ai.at_net = air || should_rush_net(ai.stats.net, ai.pred_z, pace)
+        // a good player changes its mind when the opponent moves
+        if ai.has_plan &&
+          plan_outdated(ai, ctx.human_x, ctx.human_z) &&
+          rng.uniform() < ai.skill.sense {
+          ai.has_plan = false
+        }
         if !ai.has_plan {
-          let plan = choose_stroke(ai, ctx, p.x, p.z, rng)
+          let look : Look = {
+            x: p.x,
+            y: p.y,
+            z: p.z,
+            spare,
+            run: @vec.hypot2(p.x - ctx.cpu_x, p.z - ctx.cpu_z),
+            pace,
+            air,
+          }
+          let plan = choose_stroke(ai, ctx, look, rng)
           ai.plan_type = plan.type_
           ai.plan_aim_x = plan.aim_x
           ai.plan_aim_depth = plan.aim_depth
+          ai.plan_charge = plan.charge
+          ai.plan_follow = plan.follow
+          ai.plan_x = plan.tx
+          ai.plan_scramble = plan.scramble
+          ai.planned_human_x = ctx.human_x
+          ai.planned_human_z = ctx.human_z
           ai.has_plan = true
         }
       }
@@ -622,6 +515,8 @@ pub fn update_ai(ai : Ai, ctx : AiCtx, rng : @rng.Gauss) -> AiMove {
   if !ai.committed && !ctx.cpu_swinging && ctx.game_time >= ai.pred_t_abs - lead {
     swing = true
     ai.committed = true
+    remember(ai, ctx.human_x, ctx.cpu_x)
+    ai.at_net = ai.at_net || ai.plan_follow
   }
 
   // whiff recovery: swing over, ball still live -> re-evaluate
@@ -635,5 +530,6 @@ pub fn update_ai(ai : Ai, ctx : AiCtx, rng : @rng.Gauss) -> AiMove {
     swing_type: ai.plan_type,
     swing_aim_x: ai.plan_aim_x,
     swing_aim_depth: ai.plan_aim_depth,
+    swing_charge: ai.plan_charge,
   }
 }

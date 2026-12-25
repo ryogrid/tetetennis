@@ -122,6 +122,7 @@ fn play_ball(
         cpu_swinging: swing_active,
         human_x,
         human_z,
+        human_vx: 0.0,
         game_time,
         can_hit: true,
         bounced: cpu_bounces > 0,

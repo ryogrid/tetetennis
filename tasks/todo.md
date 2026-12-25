@@ -334,8 +334,10 @@ Plan: /home/ryo/.claude/plans/3d-1-mighty-ember.md
 - Contact sweep after the change (ideal width, 8 depths x 7 heights below 2 m, 3 charges):
   every flat groundstroke cell is at 95 % or more.
 - Human-path matches, scripted player hitting one shot type, points in which it hit a
-  stroke, normal difficulty: flat 13 % -> 37 % won, topspin 34 % -> 33 %. Same picture on
-  easy and hard. 1.15 / 1.25 / 1.35 / 1.45 were compared; 1.45 is the first that beats topspin.
+  stroke, normal difficulty: flat 13 % -> 37 % won, topspin 34 % -> 33 %. (Correction: the
+  easy / hard runs of that study were normal ones, because the script set the wrong menu
+  row. Repeated: easy flat 34 % -> 68 % against topspin 60 % -> 57 %, hard flat 8 % -> 27 %
+  against topspin 20 % -> 21 %. The conclusion stands.) 1.15 / 1.25 / 1.35 / 1.45 were compared; 1.45 is the first that beats topspin.
 - CPU vs CPU, flat only against topspin only: 28 % -> 47 % of points. The serve was slowed
   for this study (`serve_speed_min/max` 14/22): at the default pace 86 % of points
   end on the serve, so the match runner says little about strokes.
@@ -358,3 +360,25 @@ Plan: /home/ryo/.claude/plans/3d-1-mighty-ember.md
 - `host_sfx_hit` / `host_sfx_bounce` now pass the court position, and `host_sfx_net` is new.
   Output only: the simulation is unchanged.
 - Judged by measurement (spectrum, length, level against the old sounds), not by ear.
+
+## A CPU that plays like a person
+
+- [x] Measure what the CPU hits at each level
+- [x] Situation, combinations, memory of the opponent, nerves, pace (`logic/ai/tactics.mbt`)
+- [x] Volleys, approach shots, serve and volley; varied serves
+- [x] Each level thinks differently; its strength stays about where it was
+- [x] Values tried in the simulator before they were kept
+
+### Review
+
+- Before: 77 / 91 / 98 % of the CPU's strokes were topspin (easy / normal / hard), at one of
+  four corner targets, chosen shot by shot. The better the level, the more monotonous.
+- After, same scripted opponent: topspin 40 / 48 / 49 %, slice 24 / 27 / 33 %, flat 27 / 21 / 17 %,
+  plus lobs and drops. Rallies on normal went from 2.3 to 2.7 strokes per point.
+- Strength, points won by a scripted human mixing its shots, before -> after:
+  easy 71 -> 77 %, normal 34 -> 35 %, hard 23 -> 24 %.
+- Camping deep on normal used to be met with a drop 52 % of the time; now it is 17-21 %, so
+  camping is punished less (human 28 -> about 40 %).
+- The scripted human is crude (it always recovers to the centre and aims at random), so how
+  the new CPU feels to a person is for a person to judge.
+- Goldens regenerated: the CPU plays differently on purpose.

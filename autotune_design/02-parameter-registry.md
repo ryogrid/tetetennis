@@ -170,7 +170,7 @@ easy < normal < hard ordering.
 
 `ai_tactical_scale` is the exception to the snapshot mechanism: the trigger
 probabilities are hardcoded per-difficulty inside `tactical_shot_type`
-(`ai.mbt:236-240`, 0.8/0.35/0.6 matched on `diff_id`), not `Difficulty`
+(`ai.mbt`, 0.5/0.25/0.4 matched on `diff_id`), not `Difficulty`
 fields, so this one is a direct `@tuning.t.ai_tactical_scale` multiplier at
 that site (one of the two permitted `ai.mbt` touches, see doc 01).
 
