@@ -1,38 +1,125 @@
-// All SFX synthesized with Web Audio. No assets. Adapted from old/src/audio.js
-// into a factory that returns the host.audio surface plus initAudio().
+// Plays every sound of the game with Web Audio. The sounds themselves are
+// rendered in src/sound/synth.js, a few variants of each, so that no two
+// steps, bounces or hits in a row are the same; here they get their loudness,
+// place on the court and echo. Returns the host.audio surface plus initAudio().
 //
 // The MoonBit logic calls these as:
-//   audio.sfxHit(speed), audio.sfxBounce(speed, surfaceId), audio.sfxCrowd(i)
-//   audio[name]()  for the no-arg cues (sfxToss, sfxFault, sfxNet, sfxOut,
-//                  sfxMenu, sfxConfirm, sfxReachAlert)
+//   audio.sfxHit(speed, shot, x, z, jammed), audio.sfxBounce(speed, surfaceId, x, z),
+//   audio.sfxNet(speed, tape, x), audio.sfxCrowd(i), audio.sfxCrowdReact(kind, i)
+//   audio[name]()  for the no-arg cues (sfxToss, sfxFault, sfxOut, sfxMenu,
+//                  sfxConfirm, sfxReachAlert, sfxPerfect)
+// and render-host.js calls sfxFootstep / sfxLanding / sfxSlide from the feet.
 import racketUrl from './sound/tennis-racket1.mp3?url';
+import {
+  SHOT_TYPES, renderHit, renderBounce, renderNet, renderStep, renderLanding, renderSqueak, renderSlide,
+  renderToss, renderGrunt, renderApplause, renderCrowdVoices, renderMurmur, renderCourtEcho,
+} from './sound/synth.js';
+
+const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+
+// Every sound is rendered at three strengths; gain covers what lies between.
+const LEVELS = [0.15, 0.5, 0.9];
+const levelOf = (power) => (power < 0.33 ? 0 : power < 0.7 ? 1 : 2);
+
+const EAR_Z = 13; // the camera sits behind the player's baseline
 
 export function createAudio() {
   let ctx = null;
   let master = null;
-  let whiteBuf = null;
-  let pinkBuf = null;
-  let reverb = null;     // ConvolverNode (procedural IR)
-  let reverbSend = null; // wet bus
-  const samples = {};    // optional decoded hit samples by shot type
-  let hitBuffer = null;  // tennis-racket1.mp3, used for ALL hit sounds (serve/smash/stroke)
+  let echo = null; // wet bus into the court's echo
+  let racket = null; // tennis-racket1.mp3 as samples: a real hit under every synthesized one
+  const samples = {}; // optional decoded hit samples by shot type
   let ambientNodes = null; // continuous crowd murmur bed (immersion 03 §3.1)
   let wantAmbient = false;  // ambient requested before the audio ctx existed
   let gruntsEnabled = true; // player effort grunts on big hits (immersion 03 §3.3)
   let footstepsEnabled = true; // footstep / slide SFX (immersion 03 §3.4)
 
-  // Procedural impulse response: decaying stereo noise.
-  function makeReverbIR(sec, decay) {
-    const len = Math.floor(ctx.sampleRate * sec);
-    const buf = ctx.createBuffer(2, len, ctx.sampleRate);
-    for (let ch = 0; ch < 2; ch++) {
-      const d = buf.getChannelData(ch);
-      for (let i = 0; i < len; i++) {
-        d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, decay);
-      }
-    }
+  // --------------------------------------------------------------- sound bank
+
+  const bank = new Map(); // key -> { bufs: AudioBuffer[], last }
+  let jobs = []; // renders waiting for idle moments: () => done?
+  let pumping = false;
+
+  function toBuffer(channels, rate = ctx.sampleRate) {
+    const buf = ctx.createBuffer(channels.length, channels[0].length, rate);
+    channels.forEach((c, i) => buf.getChannelData(i).set(c));
     return buf;
   }
+
+  // name -> [variants, render(sr, seed)]
+  function recipe(key) {
+    const [kind, a, b] = key.split('/');
+    const power = LEVELS[b];
+    switch (kind) {
+      case 'hit': return [3, (o) => renderHit(a, power, { ...o, recording: racket })];
+      case 'mishit': return [3, (o) => renderHit('flat', 0.5, { ...o, recording: racket, mishit: true })];
+      case 'bounce': return [4, (o) => renderBounce(a, power, o)];
+      case 'net': return [2, (o) => renderNet(a === 'tape', power, o)];
+      case 'step': return [6, (o) => renderStep(a, power, o)];
+      case 'land': return [3, (o) => renderLanding(a, power, o)];
+      case 'squeak': return [6, (o) => renderSqueak(o)];
+      case 'slide': return [2, (o) => renderSlide(o)];
+      case 'toss': return [2, (o) => renderToss(o)];
+      default: return [3, (o) => renderGrunt(0.7, { ...o, seed: o.seed + (a === 'cpu' ? 90 : 0) })];
+    }
+  }
+
+  function renderVariant(key, i) {
+    const [, render] = recipe(key);
+    let seed = i * 7919 + 1;
+    for (let k = 0; k < key.length; k++) seed = (seed * 31 + key.charCodeAt(k)) >>> 0;
+    return toBuffer([render({ sr: ctx.sampleRate, seed })]);
+  }
+
+  /** A variant of `key`, never the one heard last; rendered now if need be. */
+  function take(key) {
+    let e = bank.get(key);
+    if (!e) bank.set(key, (e = { bufs: [], last: -1 }));
+    if (!e.bufs.length) e.bufs.push(renderVariant(key, 0));
+    let i = Math.floor(Math.random() * e.bufs.length);
+    if (i === e.last) i = (i + 1) % e.bufs.length;
+    e.last = i;
+    return e.bufs[i];
+  }
+
+  function warm(keys) {
+    for (const key of keys) {
+      const [n] = recipe(key);
+      jobs.push(() => {
+        let e = bank.get(key);
+        if (!e) bank.set(key, (e = { bufs: [], last: -1 }));
+        if (e.bufs.length < n) e.bufs.push(renderVariant(key, e.bufs.length));
+        return e.bufs.length >= n;
+      });
+    }
+  }
+
+  // The crowd is heavier: its renderers are generators, run a slice at a time.
+  function warmCrowd(name, gen, rate) {
+    const it = gen({ sr: rate, seed: name.length * 101 + 7 });
+    jobs.push(() => {
+      const { done, value } = it.next();
+      if (done) {
+        bank.set(name, { bufs: [toBuffer(value, rate)], last: -1 });
+        if (name === 'murmur' && wantAmbient) ambient(true); // a match is already on
+      }
+      return done;
+    });
+  }
+
+  function pump() {
+    if (pumping) return;
+    pumping = true;
+    const slice = () => {
+      const t0 = performance.now();
+      while (jobs.length && performance.now() - t0 < 5) if (jobs[0]()) jobs.shift();
+      if (jobs.length) setTimeout(slice, 8); else pumping = false;
+    };
+    setTimeout(slice, 0);
+  }
+
+  const each = (...parts) => parts.reduce((acc, p) => acc.flatMap((a) => p.map((b) => `${a}/${b}`)));
+  const hitKeys = () => [...each(['hit'], SHOT_TYPES, [0, 1, 2]), 'mishit'];
 
   function initAudio() {
     if (ctx) { if (ctx.state === 'suspended') ctx.resume(); return; }
@@ -41,47 +128,71 @@ export function createAudio() {
     master.gain.value = 0.6;
     master.connect(ctx.destination);
 
-    // small procedural room reverb on a wet send bus
-    reverb = ctx.createConvolver();
-    reverb.buffer = makeReverbIR(1.1, 2.6);
-    reverb.connect(ctx.destination);
-    reverbSend = ctx.createGain();
-    reverbSend.gain.value = 0.18;
-    reverbSend.connect(reverb);
+    // the open court: slaps from the walls and stands, a short dark tail
+    const court = ctx.createConvolver();
+    court.normalize = false;
+    court.buffer = toBuffer(renderCourtEcho({ sr: ctx.sampleRate }));
+    court.connect(master);
+    echo = ctx.createGain();
+    echo.gain.value = 0.2;
+    echo.connect(court);
 
-    loadSamples();    // optional per-type samples; falls back to synth if absent
-    loadHitSample();  // the bundled racket sample, used for every hit
+    loadSamples(); // optional per-type samples; the synth is used if absent
+    loadRacket(); // the bundled racket sample, laid under every hit
 
-    const len = 2 * ctx.sampleRate;
-    whiteBuf = ctx.createBuffer(1, len, ctx.sampleRate);
-    const w = whiteBuf.getChannelData(0);
-    for (let i = 0; i < len; i++) w[i] = Math.random() * 2 - 1;
-
-    // Paul Kellet pink noise approximation
-    pinkBuf = ctx.createBuffer(1, len, ctx.sampleRate);
-    const p = pinkBuf.getChannelData(0);
-    let b0 = 0, b1 = 0, b2 = 0;
-    for (let i = 0; i < len; i++) {
-      const white = Math.random() * 2 - 1;
-      b0 = 0.99765 * b0 + white * 0.0990460;
-      b1 = 0.96300 * b1 + white * 0.2965164;
-      b2 = 0.57000 * b2 + white * 1.0526913;
-      p[i] = (b0 + b1 + b2 + white * 0.1848) * 0.25;
-    }
-
-    // a match may have started before the first user gesture created the ctx;
-    // honour a pending ambient-bed request now that pinkBuf exists.
-    if (wantAmbient) ambient(true);
+    warm([
+      ...hitKeys(), ...each(['bounce'], ['hard'], [0, 1, 2]), ...each(['step'], ['hard'], [0, 1, 2]),
+      ...each(['land'], ['hard'], [0, 1, 2]), ...each(['net'], ['tape', 'body'], [0, 1, 2]),
+      'squeak', 'toss', 'grunt/you', 'grunt/cpu',
+    ]);
+    warmCrowd('murmur', renderMurmur, 22050);
+    warmCrowd('applause', (o) => renderApplause(1, o), 32000);
+    warmCrowd('clapping', (o) => renderApplause(0.3, o), 32000);
+    for (const kind of ['groan', 'cheer', 'ooh']) warmCrowd(kind, (o) => renderCrowdVoices(kind, o), 22050);
+    pump();
   }
 
-  function noiseSrc(buf, dur) {
+  // ----------------------------------------------------------------- playback
+
+  /** How a sound at court position (x, z) reaches the camera. */
+  function heardFrom(x = 0, z = EAR_Z) {
+    const away = Math.max(0, EAR_Z - z);
+    const d = Math.hypot(x, away);
+    return {
+      pan: clamp(x / (5.5 + 0.35 * away), -1, 1),
+      near: 1 / (1 + d / 24), // softer than real, so the far side stays readable
+      cutoff: 18000 * Math.exp(-d / 26), // the air and the ground take the highs
+    };
+  }
+
+  /** Plays a buffer at (x, z). `wet` scales what the court echoes back. */
+  function play(buf, { gain, x, z, rate = 1, wet = 1 }) {
+    const { pan, near, cutoff } = heardFrom(x, z);
     const src = ctx.createBufferSource();
     src.buffer = buf;
-    src.loop = true;
-    src.start(ctx.currentTime, Math.random() * 1.0, dur + 0.1);
-    src.stop(ctx.currentTime + dur + 0.1);
-    return src;
+    src.playbackRate.value = rate;
+    const air = ctx.createBiquadFilter();
+    air.type = 'lowpass';
+    air.frequency.value = Math.min(cutoff, ctx.sampleRate * 0.45);
+    const g = ctx.createGain();
+    g.gain.value = gain * near;
+    src.connect(air).connect(g);
+    let out = g;
+    if (ctx.createStereoPanner) {
+      out = ctx.createStereoPanner();
+      out.pan.value = pan;
+      g.connect(out);
+    }
+    out.connect(master);
+    if (wet > 0) { // the echo does not fade with distance as the sound itself does
+      const send = ctx.createGain();
+      send.gain.value = wet / Math.sqrt(near);
+      out.connect(send).connect(echo);
+    }
+    src.start();
   }
+
+  const around = (spread) => 1 + (Math.random() - 0.5) * 2 * spread;
 
   function env(gainNode, peak, attack, decay) {
     const t = ctx.currentTime;
@@ -91,8 +202,8 @@ export function createAudio() {
   }
 
   // Optional recorded hit samples. Drop {flat,topspin,slice,lob,drop,serve}.mp3
-  // into src/audio/samples/ (see CREDITS.md) to use them; otherwise the synth
-  // below is used. Kept fully offline-friendly: a missing manifest just no-ops.
+  // into src/audio/samples/ (see CREDITS.md) to use them; otherwise the
+  // rendered hits are used. Kept fully offline-friendly: a missing manifest just no-ops.
   async function loadSamples() {
     try {
       const res = await fetch('audio/samples/manifest.json');
@@ -108,62 +219,25 @@ export function createAudio() {
     } catch { /* no samples bundled -> synth fallback */ }
   }
 
-  // Load the bundled racket-hit sample (self-hosted in src/sound). Every hit
-  // sound (serve / smash / stroke) plays this buffer; falls back to the synth
-  // if it can't be decoded.
-  async function loadHitSample() {
+  // The bundled racket hit (self-hosted in src/sound). Once it is decoded the
+  // hits are rendered again with it; until then, or if it fails, they are pure
+  // synthesis.
+  async function loadRacket() {
     try {
       const r = await fetch(racketUrl);
-      const arr = await r.arrayBuffer();
-      hitBuffer = await ctx.decodeAudioData(arr);
-    } catch { /* decode failed -> synth fallback */ }
+      const buf = await ctx.decodeAudioData(await r.arrayBuffer());
+      racket = buf.getChannelData(0);
+      for (const key of hitKeys()) bank.delete(key);
+      warm(hitKeys());
+      pump();
+    } catch { /* decode failed -> synth only */ }
   }
 
-  // per-shot tone shaping for the synth hit
-  const SHOT = {
-    flat:    { body: 220, bright: 1.00, ring: 0,  brush: 0.0, rate: 1.00 },
-    topspin: { body: 200, bright: 0.85, ring: 1,  brush: 0.5, rate: 1.02 },
-    slice:   { body: 240, bright: 0.70, ring: -1, brush: 0.4, rate: 1.05 },
-    lob:     { body: 175, bright: 0.50, ring: 0,  brush: 0.1, rate: 0.92 },
-    drop:    { body: 185, bright: 0.45, ring: -1, brush: 0.2, rate: 0.90 },
-    serve:   { body: 205, bright: 1.10, ring: 0,  brush: 0.0, rate: 0.96 },
-  };
-
-  // Racket impact: a 5-layer synth (Body, Crack, Shimmer, String Ring, Brush)
-  // shaped per shot type, panned by contact x, with a reverb send. A jammed
-  // (mishit) contact is detuned and low-passed into a dull thud.
-  // Player effort grunt: two detuned sawtooths through "ah"-vowel formant
-  // bandpasses with a quick pitch-drop, fired on hard contacts. (immersion 03 §3.3)
-  function sfxGrunt(speed, pan) {
+  // Player effort grunt on hard contacts. (immersion 03 §3.3)
+  function sfxGrunt(speed, x, z) {
     if (!ctx) return;
-    const t = ctx.currentTime;
-    const sN = Math.min(speed / 55, 1);
-    const f0 = 118 + Math.random() * 70; // grunt fundamental
-    const out = ctx.createGain();
-    const panner = ctx.createStereoPanner ? ctx.createStereoPanner() : null;
-    if (panner) { panner.pan.value = Math.max(-1, Math.min(1, pan || 0)); out.connect(panner); panner.connect(master); }
-    else out.connect(master);
-    const f1 = ctx.createBiquadFilter();
-    f1.type = 'bandpass'; f1.frequency.value = 720; f1.Q.value = 6;
-    const f2 = ctx.createBiquadFilter();
-    f2.type = 'bandpass'; f2.frequency.value = 1150; f2.Q.value = 8;
-    const mix = ctx.createGain();
-    f1.connect(mix); f2.connect(mix);
-    const g = ctx.createGain();
-    const v = 0.05 + sN * 0.12;
-    g.gain.setValueAtTime(0.0001, t);
-    g.gain.exponentialRampToValueAtTime(v, t + 0.03);
-    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.30);
-    mix.connect(g).connect(out);
-    for (const det of [-7, 7]) {
-      const o = ctx.createOscillator();
-      o.type = 'sawtooth';
-      o.frequency.setValueAtTime(f0 * 1.6, t);
-      o.frequency.exponentialRampToValueAtTime(f0, t + 0.12);
-      o.detune.value = det;
-      o.connect(f1); o.connect(f2);
-      o.start(t); o.stop(t + 0.32);
-    }
+    const v = 0.1 + Math.min(speed / 55, 1) * 0.16;
+    play(take(z < 0 ? 'grunt/cpu' : 'grunt/you'), { gain: v, x, z, rate: around(0.05), wet: 0.6 });
   }
 
   function setGrunts(on) { gruntsEnabled = !!on; }
@@ -182,31 +256,24 @@ export function createAudio() {
   }
   function getTension() { return tensionLevel; }
 
+  /** A crowd recording, everywhere around the court; silent until rendered. */
+  function playCrowd(name, gain, delay = 0) {
+    const e = bank.get(name);
+    if (!ctx || !e) return;
+    const src = ctx.createBufferSource();
+    src.buffer = e.bufs[0];
+    src.playbackRate.value = around(0.05);
+    const g = ctx.createGain();
+    g.gain.value = gain;
+    src.connect(g).connect(master);
+    src.start(ctx.currentTime + delay);
+  }
+
   // A short crowd vocal reaction (immersion 03 §3.2): "groan" (error, falling),
   // "ooh"/gasp (near-miss, rising), "cheer" (winner, bright).
   function sfxCrowdReact(kind, intensity) {
-    if (!ctx || !pinkBuf) return;
-    const t = ctx.currentTime;
-    const v = 0.10 + Math.min(Math.max(intensity || 0.5, 0), 1) * 0.18;
-    const dur = kind === 'cheer' ? 1.2 : 0.7;
-    const n = noiseSrc(pinkBuf, dur);
-    const f = ctx.createBiquadFilter();
-    if (kind === 'groan') {
-      f.type = 'lowpass';
-      f.frequency.setValueAtTime(900, t);
-      f.frequency.exponentialRampToValueAtTime(280, t + dur);
-    } else if (kind === 'cheer') {
-      f.type = 'bandpass'; f.frequency.value = 1100; f.Q.value = 0.6;
-    } else { // ooh / gasp
-      f.type = 'bandpass'; f.Q.value = 0.7;
-      f.frequency.setValueAtTime(700, t);
-      f.frequency.exponentialRampToValueAtTime(1400, t + dur * 0.6);
-    }
-    const g = ctx.createGain();
-    g.gain.setValueAtTime(0.0001, t);
-    g.gain.linearRampToValueAtTime(v, t + (kind === 'cheer' ? 0.25 : 0.12));
-    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-    n.connect(f).connect(g).connect(master);
+    const v = 0.12 + clamp(intensity || 0.5, 0, 1) * 0.18;
+    playCrowd(kind === 'groan' || kind === 'cheer' ? kind : 'ooh', v, 0.12);
   }
 
   // Briefly lift the ambient crowd bed on each hit so a long rally audibly
@@ -219,255 +286,89 @@ export function createAudio() {
     ambientNodes.g.gain.setTargetAtTime(base, now + 0.25, 1.1);
   }
 
-  function sfxHit(speed, type, pan, jammed) {
+  // Racket impact at court position (x, z). A jammed contact is caught on the
+  // frame and sounds like it.
+  function sfxHit(speed, type, x, z, jammed) {
     if (!ctx) return;
     bumpCrowd(); // a rally that keeps going lifts the crowd
+    const power = clamp((speed || 20) / 45, 0, 1);
     // effort grunt on hard, clean contacts (serves/smashes/big drives)
     if (gruntsEnabled && !jammed && speed > 20
         && Math.random() < 0.45 + Math.min(speed / 55, 1) * 0.4) {
-      sfxGrunt(speed, pan);
+      sfxGrunt(speed, x, z);
     }
-    const s = SHOT[type] || SHOT.flat;
-    const sNorm = Math.min((speed || 20) / 55, 1);
-    const jit = 1 + (Math.random() - 0.5) * 0.06; // pitch jitter every hit
-    const out = ctx.createGain();
-    out.gain.value = jammed ? 0.7 : 1.0;
-    const panner = ctx.createStereoPanner ? ctx.createStereoPanner() : null;
-    if (panner) { panner.pan.value = Math.max(-1, Math.min(1, pan || 0)); out.connect(panner); panner.connect(master); panner.connect(reverbSend); }
-    else { out.connect(master); out.connect(reverbSend); }
-
-    // a jammed contact dulls everything through a low-pass
-    let bus = out;
-    if (jammed) {
-      const lp = ctx.createBiquadFilter();
-      lp.type = 'lowpass'; lp.frequency.value = 600;
-      lp.connect(out); bus = lp;
-    }
-
-    // Play the racket sample for every hit (per-type override > bundled racket),
-    // still panned/reverbed. Tuned a bit "heavier": the pitch is dropped and the
-    // highs are rolled off so the impact sounds weightier.
-    const buf = samples[type] || hitBuffer;
-    if (buf) {
-      const src = ctx.createBufferSource();
-      src.buffer = buf;
-      // 0.86 base detune lowers the pitch for a heavier body (jammed dips further).
-      src.playbackRate.value = s.rate * jit * (jammed ? 0.78 : 0.86);
-      // Low-pass to thicken. A jammed contact already routes through a 600 Hz
-      // lp via `bus`; a clean hit gets a gentler 2500 Hz roll-off here.
-      let dst = bus;
-      if (!jammed) {
-        const lp = ctx.createBiquadFilter();
-        lp.type = 'lowpass';
-        lp.frequency.value = 2500;
-        lp.connect(bus);
-        dst = lp;
-      }
-      const g = ctx.createGain();
-      env(g, 0.55 + 0.5 * sNorm, 0.001, 0.26);
-      src.connect(g).connect(dst);
-      src.start();
-      return;
-    }
-
-    const bright = s.bright * (jammed ? 0.4 : 1) * (0.7 + 0.3 * sNorm);
-    const body = s.body * jit;
-
-    // (1) Body / Pock: triangle swooping from high down to bodyHz
-    const o1 = ctx.createOscillator();
-    o1.type = 'triangle';
-    o1.frequency.setValueAtTime(body * 6, ctx.currentTime);
-    o1.frequency.exponentialRampToValueAtTime(body, ctx.currentTime + 0.05);
-    const g1 = ctx.createGain();
-    env(g1, 0.45 * (0.5 + sNorm), 0.001, 0.09);
-    o1.connect(g1).connect(bus); o1.start(); o1.stop(ctx.currentTime + 0.12);
-
-    // (2) Crack / Attack: sharp high-passed noise click
-    const n2 = noiseSrc(whiteBuf, 0.03);
-    const hp = ctx.createBiquadFilter();
-    hp.type = 'highpass'; hp.frequency.value = 2600 * bright;
-    const g2 = ctx.createGain();
-    env(g2, 0.30 * bright, 0.0005, 0.03);
-    n2.connect(hp).connect(g2).connect(bus);
-
-    // (3) Shimmer: 1.8-2.8kHz bandpass noise for high-end sparkle
-    const n3 = noiseSrc(whiteBuf, 0.06);
-    const bp3 = ctx.createBiquadFilter();
-    bp3.type = 'bandpass'; bp3.frequency.value = (1800 + 1000 * sNorm) * bright; bp3.Q.value = 0.8;
-    const g3 = ctx.createGain();
-    env(g3, 0.18 * bright, 0.001, 0.06);
-    n3.connect(bp3).connect(g3).connect(bus);
-
-    // (4) String Ring: high-Q bandpass tail, centre sweeps up (topspin) / down (slice)
-    const n4 = noiseSrc(whiteBuf, 0.12);
-    const bp4 = ctx.createBiquadFilter();
-    bp4.type = 'bandpass'; bp4.Q.value = 9;
-    bp4.frequency.setValueAtTime(body * 3, ctx.currentTime);
-    bp4.frequency.exponentialRampToValueAtTime(body * 3 * (1 + 0.4 * s.ring), ctx.currentTime + 0.12);
-    const g4 = ctx.createGain();
-    env(g4, 0.16, 0.002, 0.12);
-    n4.connect(bp4).connect(g4).connect(bus);
-
-    // (5) Brush / Scrape: spin shots get a little scraping noise
-    if (s.brush > 0) {
-      const n5 = noiseSrc(whiteBuf, 0.08);
-      const bp5 = ctx.createBiquadFilter();
-      bp5.type = 'bandpass'; bp5.frequency.value = 3200; bp5.Q.value = 0.5;
-      const g5 = ctx.createGain();
-      env(g5, 0.10 * s.brush, 0.004, 0.08);
-      n5.connect(bp5).connect(g5).connect(bus);
-    }
+    const shot = SHOT_TYPES.includes(type) ? type : 'flat';
+    const buf = samples[type] || take(jammed ? 'mishit' : `hit/${shot}/${levelOf(power)}`);
+    play(buf, { gain: (0.42 + 0.58 * power) * (jammed ? 0.75 : 1), x, z, rate: around(0.025) });
   }
 
   // Ground bounce; surfaceId 'clay' | 'grass' | 'hard'.
-  const BOUNCE_CUTOFF = { clay: 900, grass: 550, hard: 2200 };
-  function sfxBounce(speed, surfaceId) {
-    if (!ctx) return;
-    const sNorm = Math.min(speed / 40, 1);
-    const t = ctx.currentTime;
-
-    const osc = ctx.createOscillator();
-    osc.type = 'sine';
-    osc.frequency.setValueAtTime(110, t);
-    osc.frequency.exponentialRampToValueAtTime(70, t + 0.08);
-    const g1 = ctx.createGain();
-    env(g1, 0.5 * (0.3 + 0.7 * sNorm), 0.002, 0.11);
-    osc.connect(g1).connect(master);
-    osc.start();
-    osc.stop(t + 0.15);
-
-    const noise = noiseSrc(whiteBuf, 0.06);
-    const lp = ctx.createBiquadFilter();
-    lp.type = 'lowpass';
-    lp.frequency.value = BOUNCE_CUTOFF[surfaceId] || 1200;
-    const g2 = ctx.createGain();
-    env(g2, 0.25 * (0.3 + 0.7 * sNorm), 0.002, 0.07);
-    noise.connect(lp).connect(g2).connect(master);
+  function sfxBounce(speed, surfaceId, x, z) {
+    if (!ctx || speed < 0.5) return;
+    const power = clamp(speed / 32, 0, 1);
+    play(take(`bounce/${surfaceId}/${levelOf(power)}`), {
+      gain: 0.09 + 0.6 * power ** 0.8, x, z, rate: around(0.03), wet: 0.8,
+    });
   }
 
-  // Footstep tick: a short filtered-noise scuff flavoured by surface, panned by
-  // court x, volume scaled by player speed. (immersion 03 §3.4)
-  function sfxFootstep(speed, surfaceId, pan) {
-    if (!ctx || !whiteBuf || !footstepsEnabled) return;
-    const v = Math.min(0.04 + speed * 0.011, 0.15);
-    const out = ctx.createGain();
-    const panner = ctx.createStereoPanner ? ctx.createStereoPanner() : null;
-    if (panner) { panner.pan.value = Math.max(-1, Math.min(1, pan || 0)); out.connect(panner); panner.connect(master); }
-    else out.connect(master);
-    const n = noiseSrc(whiteBuf, 0.06);
-    const f = ctx.createBiquadFilter();
-    if (surfaceId === 'hard') { f.type = 'highpass'; f.frequency.value = 1600; }
-    else if (surfaceId === 'clay') { f.type = 'lowpass'; f.frequency.value = 700; }
-    else { f.type = 'lowpass'; f.frequency.value = 1100; }
-    const g = ctx.createGain();
-    env(g, v, 0.002, surfaceId === 'hard' ? 0.05 : 0.08);
-    n.connect(f).connect(g).connect(out);
-    // hard courts squeak at speed: a quick rising chirp
-    if (surfaceId === 'hard' && speed > 6) {
-      const t = ctx.currentTime;
-      const o = ctx.createOscillator();
-      o.type = 'sine';
-      o.frequency.setValueAtTime(900, t);
-      o.frequency.exponentialRampToValueAtTime(1550, t + 0.08);
-      const g2 = ctx.createGain();
-      env(g2, v * 0.5, 0.004, 0.09);
-      o.connect(g2).connect(out);
-      o.start(t); o.stop(t + 0.13);
+  // One foot coming down. `turn` = how much the step changes the run, in m/s:
+  // braking hard or turning makes the sole squeak on a hard court.
+  function sfxFootstep(speed, surfaceId, x, z, turn = 0) {
+    if (!ctx || !footstepsEnabled) return;
+    const power = clamp(speed / 7, 0, 1);
+    play(take(`step/${surfaceId}/${levelOf(power)}`), {
+      gain: 0.06 + 0.17 * power, x, z, rate: around(0.06), wet: 0.35,
+    });
+    if (surfaceId === 'hard' && Math.random() < clamp((turn - 2.5) / 6, 0, 0.6)) {
+      play(take('squeak'), { gain: 0.02 + 0.03 * clamp(turn / 8, 0, 1), x, z, rate: around(0.08), wet: 0.8 });
     }
   }
 
-  // Clay slide: a longer band-passed pink-noise scrape for a sliding stop.
-  function sfxSlide(speed, pan) {
-    if (!ctx || !pinkBuf || !footstepsEnabled) return;
-    const v = Math.min(0.05 + speed * 0.01, 0.14);
-    const out = ctx.createGain();
-    const panner = ctx.createStereoPanner ? ctx.createStereoPanner() : null;
-    if (panner) { panner.pan.value = Math.max(-1, Math.min(1, pan || 0)); out.connect(panner); panner.connect(master); }
-    else out.connect(master);
-    const t = ctx.currentTime;
-    const n = noiseSrc(pinkBuf, 0.35);
-    const bp = ctx.createBiquadFilter();
-    bp.type = 'bandpass';
-    bp.frequency.setValueAtTime(1600, t);
-    bp.frequency.exponentialRampToValueAtTime(900, t + 0.3);
-    bp.Q.value = 0.6;
-    const g = ctx.createGain();
-    g.gain.setValueAtTime(0.0001, t);
-    g.gain.linearRampToValueAtTime(v, t + 0.06);
-    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.34);
-    n.connect(bp).connect(g).connect(out);
+  // Coming down from a jump; `impact` is the falling speed in m/s.
+  function sfxLanding(impact, surfaceId, x, z) {
+    if (!ctx || !footstepsEnabled) return;
+    const power = clamp((impact - 0.6) / 2, 0, 1);
+    play(take(`land/${surfaceId}/${levelOf(power)}`), {
+      gain: 0.1 + 0.32 * power, x, z, rate: around(0.05), wet: 0.5,
+    });
   }
 
-  function sfxNet() {
+  // Clay slide: grit under the sole for a sliding stop.
+  function sfxSlide(speed, x, z) {
+    if (!ctx || !footstepsEnabled) return;
+    play(take('slide'), { gain: Math.min(0.05 + speed * 0.018, 0.2), x, z, rate: around(0.08), wet: 0.4 });
+  }
+
+  // Ball into the net at x: `tape` = it clipped the band and hopped on.
+  function sfxNet(speed = 15, tape = false, x = 0) {
     if (!ctx) return;
-    const t = ctx.currentTime;
-    const osc = ctx.createOscillator();
-    osc.type = 'triangle';
-    osc.frequency.setValueAtTime(220, t);
-    osc.frequency.exponentialRampToValueAtTime(140, t + 0.12);
-    const g = ctx.createGain();
-    env(g, 0.35, 0.003, 0.18);
-    // rattle LFO on the gain
-    const lfo = ctx.createOscillator();
-    lfo.frequency.value = 30;
-    const lfoG = ctx.createGain();
-    lfoG.gain.value = 0.15;
-    lfo.connect(lfoG).connect(g.gain);
-    osc.connect(g).connect(master);
-    const noise = noiseSrc(whiteBuf, 0.1);
-    const bp = ctx.createBiquadFilter();
-    bp.type = 'bandpass';
-    bp.frequency.value = 400;
-    const g2 = ctx.createGain();
-    env(g2, 0.2, 0.003, 0.1);
-    noise.connect(bp).connect(g2).connect(master);
-    osc.start(); lfo.start();
-    osc.stop(t + 0.2); lfo.stop(t + 0.2);
+    const power = clamp(speed / 30, 0, 1);
+    play(take(`net/${tape ? 'tape' : 'body'}/${levelOf(power)}`), {
+      gain: 0.3 + 0.55 * power, x, z: 0, rate: around(0.04), wet: 0.5,
+    });
   }
 
-  // Crowd swell at point end. intensity 0..1.
+  // Applause at point end. intensity 0..1.
   function sfxCrowd(intensity) {
-    if (!ctx) return;
-    const t = ctx.currentTime;
-    const dur = 1.8;
-    const noise = noiseSrc(pinkBuf, dur);
-    const lp = ctx.createBiquadFilter();
-    lp.type = 'lowpass';
-    lp.frequency.value = 500;
-    const g = ctx.createGain();
-    g.gain.setValueAtTime(0.0001, t);
-    g.gain.linearRampToValueAtTime(0.35 * intensity, t + 0.3);
-    g.gain.setValueAtTime(0.35 * intensity, t + 0.7);
-    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-    noise.connect(lp).connect(g).connect(master);
-    // "voices" layer
-    const noise2 = noiseSrc(pinkBuf, dur);
-    const bp = ctx.createBiquadFilter();
-    bp.type = 'bandpass';
-    bp.frequency.value = 1200;
-    bp.Q.value = 0.7;
-    const g2 = ctx.createGain();
-    g2.gain.setValueAtTime(0.0001, t);
-    g2.gain.linearRampToValueAtTime(0.10 * intensity, t + 0.35);
-    g2.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-    noise2.connect(bp).connect(g2).connect(master);
+    playCrowd(intensity > 0.75 ? 'applause' : 'clapping', 0.5 * intensity, 0.25);
   }
 
-  // Continuous ambient crowd bed: a low looped pink-noise murmur through a
+  // Continuous ambient crowd bed: a looped murmur of distant voices through a
   // slowly-breathing lowpass, so the stadium is never dead-silent between
   // points. Started at match start, stopped at teardown. (immersion 03 §3.1)
   let ambientGainTarget = 0.045;
   function ambient(on) {
-    if (!ctx) { wantAmbient = on; return; } // defer until initAudio builds pinkBuf
+    if (!ctx) { wantAmbient = on; return; } // initAudio picks it up
     wantAmbient = on;
     if (on) {
-      if (ambientNodes || !pinkBuf) return; // already running / no buffer yet
+      const bed = bank.get('murmur');
+      if (ambientNodes || !bed) return; // already running / still rendering
       const src = ctx.createBufferSource();
-      src.buffer = pinkBuf;
+      src.buffer = bed.bufs[0];
       src.loop = true;
       const lp = ctx.createBiquadFilter();
       lp.type = 'lowpass';
-      lp.frequency.value = 480;
+      lp.frequency.value = 800;
       // slow LFO on the cutoff → a gentle "breathing" murmur, not a flat hiss
       const lfo = ctx.createOscillator();
       lfo.frequency.value = 0.07;
@@ -524,16 +425,10 @@ export function createAudio() {
     beep(660, 0, 0.15);
   }
 
+  // the ball leaving the server's hand
   function sfxToss() {
     if (!ctx) return;
-    const osc = ctx.createOscillator();
-    osc.type = 'sine';
-    osc.frequency.value = 1200;
-    const g = ctx.createGain();
-    env(g, 0.08, 0.002, 0.03);
-    osc.connect(g).connect(master);
-    osc.start();
-    osc.stop(ctx.currentTime + 0.05);
+    play(take('toss'), { gain: 0.09, wet: 0 });
   }
 
   function sfxMenu() {
@@ -574,7 +469,7 @@ export function createAudio() {
       g.gain.exponentialRampToValueAtTime(v, t + 0.004);
       g.gain.exponentialRampToValueAtTime(0.0001, t + d);
       osc.connect(g).connect(master);
-      if (reverbSend) g.connect(reverbSend);
+      g.connect(echo);
       osc.start(t);
       osc.stop(t + d + 0.02);
     }
@@ -584,7 +479,7 @@ export function createAudio() {
     initAudio,
     sfxHit, sfxBounce, sfxCrowd, sfxNet, sfxOut, sfxFault,
     sfxToss, sfxMenu, sfxConfirm, sfxReachAlert, sfxPerfect,
-    ambient, setAmbientLevel, sfxFootstep, sfxSlide,
+    ambient, setAmbientLevel, sfxFootstep, sfxLanding, sfxSlide,
     sfxGrunt, setGrunts, setFootsteps, setTension, getTension,
     sfxCrowdReact,
   };

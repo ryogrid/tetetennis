@@ -19,10 +19,10 @@ export function createRenderHost(scene, audio = null) {
   const players = [null, null]; // [human(side 0), cpu(side 1)]
   let surfaceId = 'hard';
 
-  // footstep/slide SFX bookkeeping per side (immersion 03 §3.4)
-  const stepAcc = [0, 0];
+  // footstep/landing/slide SFX bookkeeping per side (immersion 03 §3.4)
   const lastPos = [null, null];
   const lastSpeed = [0, 0];
+  const stepVel = [{ x: 0, z: 0 }, { x: 0, z: 0 }]; // velocity at the last step
   const slideCd = [0, 0];
 
   // open-court highlight: a translucent patch on the CPU's vacated side
@@ -154,29 +154,34 @@ export function createRenderHost(scene, audio = null) {
       if (players[0]) players[0].tick(dt, bs);
       if (players[1]) players[1].tick(dt, bs);
       if (ball) ball.tick(dt);
-      // footstep / clay-slide SFX, derived from each rig's motion (no FFI)
+      // footstep / landing / clay-slide SFX, derived from each rig's feet (no FFI)
       if (audio) {
         for (let side = 0; side < 2; side++) {
           const p = players[side];
           if (!p) { lastPos[side] = null; continue; }
-          const sp = Math.hypot(p.vel.x, p.vel.z);
-          const pan = Math.max(-1, Math.min(1, p.pos.x / 6));
+          const { pos, vel } = p;
           const lp = lastPos[side];
-          if (lp) {
-            stepAcc[side] += Math.hypot(p.pos.x - lp.x, p.pos.z - lp.z);
-            if (stepAcc[side] >= 0.85 && sp > 1.2) {
-              audio.sfxFootstep && audio.sfxFootstep(sp, surfaceId, pan);
-              stepAcc[side] -= 0.85;
+          const placed = !lp || Math.hypot(pos.x - lp.x, pos.z - lp.z) > 0.6; // moved between points
+          const sp = Math.hypot(vel.x, vel.z);
+          if (!placed) {
+            for (const { jump, height } of p.touchdowns) {
+              if (jump) audio.sfxLanding(Math.sqrt(2 * 9.81 * height), surfaceId, pos.x, pos.z);
+              else {
+                // how much this step brakes or turns the run, m/s
+                const turn = Math.hypot(vel.x - stepVel[side].x, vel.z - stepVel[side].z);
+                audio.sfxFootstep(sp, surfaceId, pos.x, pos.z, turn);
+              }
+              stepVel[side] = { x: vel.x, z: vel.z };
             }
             const decel = dt > 0 ? (lastSpeed[side] - sp) / dt : 0;
             slideCd[side] -= dt;
             if (surfaceId === 'clay' && sp > 3 && decel > 6 && slideCd[side] <= 0) {
-              audio.sfxSlide && audio.sfxSlide(Math.max(sp, lastSpeed[side]), pan);
+              audio.sfxSlide(Math.max(sp, lastSpeed[side]), pos.x, pos.z);
               if (p.slide) p.slide(); // cosmetic braking slide on the rig
               slideCd[side] = 0.45;
             }
           }
-          lastPos[side] = { x: p.pos.x, z: p.pos.z };
+          lastPos[side] = { x: pos.x, z: pos.z };
           lastSpeed[side] = sp;
         }
       }

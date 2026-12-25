@@ -412,22 +412,28 @@ length).
 
 ## 12. Audio
 
-All sound is **synthesized at runtime with the Web Audio API** — there are no audio
-files to download (`src/audio.js`).
+Sounds are **rendered at start-up** into short buffers by `src/sound/synth.js` (plain
+arithmetic, no Web Audio, so `npm run sound:check` can render and measure them in Node)
+and played by `src/audio.js`. The only audio file is one bundled racket hit.
 
-- **Hit sound**: a **5-layer** synth shaped per shot type — ① Body/Pock (triangle swooping
-  to `bodyHz`), ② Crack (high-passed noise click), ③ Shimmer (1.8–2.8 kHz bandpass), ④
-  String Ring (high-Q bandpass tail whose centre sweeps **up** for topspin / **down** for
-  slice), ⑤ Brush (scrape for spin shots). Scaled by impact speed, **panned** by the
-  contact's `x`, jittered per hit, and fed a procedural **IR reverb** (`ConvolverNode`). A
-  **jammed** mishit is detuned and low-passed into a dull thud; a **Perfect Hit** adds a
-  bell (`sfxPerfect`).
-- **Optional samples**: a `loadSamples` hook plays recorded racket-impact files from
-  `audio/samples/` (with a manifest) if present, and **silently falls back to the synth**
-  otherwise — so the build stays download-free (see `src/audio/samples/CREDITS.md`).
-- **Other SFX**: bounce, net, crowd cheer (filtered noise), out, fault, toss, and a
-  reach-alert tone, all procedurally generated. The first user interaction resumes the
-  AudioContext.
+- **Impacts are modelled, not beeped**: a short contact force drives the resonances of what
+  touches (strings, frame, ball shell, net cable, sole), plus the noise of felt, grit or
+  cords. A harder hit has a steeper force, so it is brighter and not only louder. Each
+  sound exists at three strengths in 2-6 variants, and the same one never plays twice in a row.
+- **Hit**: string bed + frame + felt, shaped per shot type (spin shots brush, touch shots
+  are soft), with the recorded hit laid under it at its natural pitch. A **mishit** rings
+  the frame; a **Perfect Hit** adds a bell (`sfxPerfect`).
+- **Bounce**: a hollow "pock" per surface. **Net**: a dry slap and cable shiver on the tape,
+  or a soft thump and rustling cords in the mesh (`host_sfx_net(speed, tape, x)`).
+- **Feet**: `animator.touchdowns` reports each foot arriving on the court, so steps follow
+  the run cycle, and jumps (split step, serve, smash) get a **landing** scaled by the fall.
+  Braking or turning hard squeaks on a hard court.
+- **Place**: hits, bounces and steps carry court `x, z`; the far side is softer, duller and
+  has more of the court's echo (`renderCourtEcho`).
+- **Crowd**: murmur, applause made of single claps, and groan / ooh / cheer from many voices.
+- **Game cues** (out, fault, menu, reach alert, perfect bell) stay simple tones on purpose.
+- **Optional samples**: recorded racket hits in `audio/samples/` (with a manifest) replace
+  the rendered ones (see `src/audio/samples/CREDITS.md`).
 
 ## 13. Strategic Design Intent (summary)
 

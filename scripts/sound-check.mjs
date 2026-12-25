@@ -1,0 +1,125 @@
+#!/usr/bin/env node
+// Headless check of the synthesized sound effects (no browser, no Web Audio):
+//
+//   node scripts/sound-check.mjs              (npm run sound:check)
+//   node scripts/sound-check.mjs --wav DIR    also writes every sound as a WAV
+//
+// Renders every sound the way src/audio.js does and verifies that it is clean
+// (finite, no offset, no click at the end), that it starts at once, lasts as
+// long as the real thing and has its weight in the right part of the spectrum,
+// that a ball struck or bouncing harder is brighter, and that variants differ.
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import * as synth from '../src/sound/synth.js';
+
+const SR = 48000;
+const wavDir = process.argv.includes('--wav') ? process.argv[process.argv.indexOf('--wav') + 1] : null;
+if (wavDir) mkdirSync(wavDir, { recursive: true });
+
+const problems = [];
+const check = (ok, text) => { if (!ok) problems.push(text); };
+
+function drain(gen) {
+  for (;;) { const { done, value } = gen.next(); if (done) return value; }
+}
+
+/** Energy per band (0..1) and spectral centroid, from a plain DFT on a log grid. */
+function spectrum(x, sr) {
+  const bins = [];
+  for (let f = 50; f < Math.min(12000, sr * 0.45); f *= 1.03) {
+    const w = (2 * Math.PI * f) / sr;
+    let re = 0; let im = 0;
+    for (let i = 0; i < x.length; i++) { re += x[i] * Math.cos(w * i); im += x[i] * Math.sin(w * i); }
+    bins.push([f, (re * re + im * im) * f]); // times f: equal steps in log frequency
+  }
+  const all = bins.reduce((s, b) => s + b[1], 0);
+  return {
+    band: (lo, hi) => bins.reduce((s, [f, e]) => s + (f >= lo && f < hi ? e : 0), 0) / all,
+    centroid: bins.reduce((s, [f, e]) => s + f * e, 0) / all,
+  };
+}
+
+function wav(name, channels, sr) {
+  const n = channels[0].length;
+  const c = channels.length;
+  const b = Buffer.alloc(44 + n * c * 2);
+  b.write('RIFF', 0); b.writeUInt32LE(36 + n * c * 2, 4); b.write('WAVEfmt ', 8);
+  b.writeUInt32LE(16, 16); b.writeUInt16LE(1, 20); b.writeUInt16LE(c, 22);
+  b.writeUInt32LE(sr, 24); b.writeUInt32LE(sr * c * 2, 28); b.writeUInt16LE(c * 2, 32); b.writeUInt16LE(16, 34);
+  b.write('data', 36); b.writeUInt32LE(n * c * 2, 40);
+  for (let i = 0; i < n; i++) for (let k = 0; k < c; k++) b.writeInt16LE(Math.round(channels[k][i] * 32000), 44 + (i * c + k) * 2);
+  writeFileSync(join(wavDir, `${name}.wav`), b);
+}
+
+/** Checks one sound. `ms`: when 90 % of its energy is over; `within`: main band. */
+function sound(name, channels, sr, { ms, within, start = 12 }) {
+  if (wavDir) wav(name, channels, sr);
+  const x = channels[0];
+  let peak = 0; let sum = 0; let energy = 0;
+  for (const v of x) { peak = Math.max(peak, Math.abs(v)); sum += v; energy += v * v; }
+  if (!Number.isFinite(sum)) { problems.push(`${name}: not finite`); return null; }
+  let acc = 0; let end = 0; let on = -1;
+  for (let i = 0; i < x.length; i++) {
+    acc += x[i] * x[i];
+    if (on < 0 && Math.abs(x[i]) > peak * 0.2) on = i;
+    if (acc < energy * 0.9) end = i;
+  }
+  const s = spectrum(x, sr);
+  const row = { name, start: (on / sr) * 1000, end: (end / sr) * 1000, centroid: s.centroid, share: s.band(...within) };
+  check(peak > 0.2 && peak <= 1.0001, `${name}: peak ${peak.toFixed(2)}`);
+  check(Math.abs(sum / x.length) < 0.003, `${name}: offset ${(sum / x.length).toFixed(4)}`);
+  check(Math.abs(x[x.length - 1]) < 0.01, `${name}: ends with a click`);
+  check(row.start <= start, `${name}: starts after ${row.start.toFixed(1)} ms`);
+  check(row.end >= ms[0] && row.end <= ms[1], `${name}: ${row.end.toFixed(0)} ms long, expected ${ms.join('-')}`);
+  check(row.share > 0.5, `${name}: only ${(row.share * 100).toFixed(0)} % between ${within.join(' and ')} Hz`);
+  console.log(`${name.padEnd(22)} ${row.start.toFixed(1).padStart(5)} ms ${row.end.toFixed(0).padStart(6)} ms ${row.centroid.toFixed(0).padStart(6)} Hz ${(row.share * 100).toFixed(0).padStart(4)} %`);
+  return { ...row, x };
+}
+
+const POWERS = { soft: 0.15, medium: 0.5, hard: 0.9 };
+function family(name, render, spec, brighter = true) {
+  const rows = Object.entries(POWERS).map(([label, p]) => sound(`${name}-${label}`, [render(p, 1)], SR, spec));
+  if (brighter && rows.every(Boolean)) check(rows[2].centroid > rows[0].centroid, `${name}: a harder one is not brighter`);
+  const again = render(0.5, 1);
+  const other = render(0.5, 2);
+  const same = rows[1].x;
+  check(again.every((v, i) => v === same[i]), `${name}: the same seed gives another sound`);
+  check(other.some((v, i) => Math.abs(v - same[i]) > 0.05), `${name}: variants are alike`);
+}
+
+console.log('sound                  starts   90% by  centre  in band');
+for (const type of synth.SHOT_TYPES) {
+  family(`hit-${type}`, (p, seed) => synth.renderHit(type, p, { sr: SR, seed }), { ms: [3, 60], within: [300, 9000] });
+}
+sound('hit-mishit', [synth.renderHit('flat', 0.5, { sr: SR, mishit: true })], SR, { ms: [5, 70], within: [300, 6000] });
+for (const s of ['hard', 'clay', 'grass']) {
+  family(`bounce-${s}`, (p, seed) => synth.renderBounce(s, p, { sr: SR, seed }), { ms: [2, 40], within: [120, s === 'hard' ? 7000 : 3000] });
+  family(`step-${s}`, (p, seed) => synth.renderStep(s, p, { sr: SR, seed }), { ms: [8, 120], within: [60, 4500] }, false); // a slow step scuffs
+  sound(`landing-${s}`, [synth.renderLanding(s, 0.6, { sr: SR })], SR, { ms: [30, 160], within: [60, 4000], start: 50 });
+}
+sound('net-tape', [synth.renderNet(true, 0.6, { sr: SR })], SR, { ms: [3, 150], within: [120, 6000] });
+sound('net-body', [synth.renderNet(false, 0.6, { sr: SR })], SR, { ms: [15, 250], within: [80, 4000] });
+sound('squeak', [synth.renderSqueak({ sr: SR })], SR, { ms: [30, 170], within: [700, 7000] });
+sound('slide', [synth.renderSlide({ sr: SR })], SR, { ms: [80, 400], within: [400, 8000], start: 80 });
+sound('toss', [synth.renderToss({ sr: SR })], SR, { ms: [20, 120], within: [500, 6000], start: 40 });
+sound('grunt', [synth.renderGrunt(0.7, { sr: SR })], SR, { ms: [60, 350], within: [120, 3000], start: 40 });
+sound('applause', drain(synth.renderApplause(1, { sr: 32000 })), 32000, { ms: [1200, 3400], within: [500, 6000], start: 900 });
+for (const kind of ['groan', 'cheer', 'ooh']) {
+  sound(`crowd-${kind}`, drain(synth.renderCrowdVoices(kind, { sr: 22050 })), 22050, { ms: [400, 1700], within: [100, 3000], start: 500 });
+}
+const murmur = drain(synth.renderMurmur({ sr: 22050, sec: 3 }));
+if (wavDir) wav('murmur', murmur, 22050);
+{
+  // it loops: the step over the seam is no bigger than the steps around it
+  const x = murmur[0];
+  let step = 0;
+  for (let i = 1; i < x.length; i++) step = Math.max(step, Math.abs(x[i] - x[i - 1]));
+  check(Math.abs(x[0] - x[x.length - 1]) <= step, 'murmur: a click where it loops');
+}
+
+if (problems.length) {
+  console.error(`\n${problems.length} problem(s):`);
+  for (const p of problems) console.error(`  ${p}`);
+  process.exit(1);
+}
+console.log('\nok');

@@ -13,7 +13,8 @@ Attribution and usage terms for the audio file used for the ball-hit / serve sou
 
 - **Free to use** for individuals, companies, and public institutions alike (**free for commercial use**).
 - **Credit is optional** (this file is kept as a record).
-- **Modification is allowed** (in this work the sound is processed on playback — pitch / volume / pan / filter).
+- **Modification is allowed** (in this work the first strike is cut out, filtered and
+  mixed with synthesized layers at start-up, then played with pitch / volume / pan changes).
 - **Redistribution is prohibited.** Redistributing the sound-effect file itself, and
   "content in which the sound effect plays an essential role" (soundboard / sampler apps,
   playing only the sound effects, etc.) is not allowed.

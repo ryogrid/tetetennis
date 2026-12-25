@@ -93,6 +93,9 @@ export function createAnimator({ metrics: m, side, reach, serveContactHeight }) 
     gaze: [0, 0],
     ball: null, ballVel: null, hit: null, bounced: false, gazeHold: null,
     feet: null,
+    touch: null, // per foot: { up, peak } since it last left the court
+    flight: 0, landed: 1, // both feet off: how high; seconds since coming down
+    touchdowns: [], // this frame's feet arriving on the court (for the sound)
     grip: { R: null, L: null }, // last frame: where round the handle each hand sat
     elbow: { R: null, L: null }, // ...and where the elbows pointed
     maxSwivel: 0,
@@ -450,6 +453,8 @@ export function createAnimator({ metrics: m, side, reach, serveContactHeight }) 
       x: st.root[0] + h[0], z: st.root[1] + h[1], yaw: h[2], lift: 0, pitch: 0, step: null, air: false,
     });
     st.feet = { R: mk(READY.fr), L: mk(READY.fl) };
+    st.touch = { R: { up: false, peak: 0 }, L: { up: false, peak: 0 } };
+    st.flight = 0;
   }
 
   function updateFeet(dt, pose, stance, shift) {
@@ -534,6 +539,33 @@ export function createAnimator({ metrics: m, side, reach, serveContactHeight }) 
         if (u >= 1) { f.step = null; f.lift = 0; f.pitch = 0; }
       }
     }
+  }
+
+  /**
+   * Notes the feet that came down in this frame. Lifting a foot to step or run
+   * is not a jump: that is the body taking both feet off the court.
+   */
+  function trackTouchdowns(dt) {
+    st.touchdowns.length = 0;
+    st.landed += dt;
+    const off = (n) => st.feet[n].air || st.ik.legs[n].lift > 0.012;
+    const carried = (n) => (st.feet[n].air ? 0 : st.ik.legs[n].lift - st.feet[n].lift);
+    st.flight = Math.max(st.flight, Math.min(carried('R'), carried('L')));
+    for (const n of ['R', 'L']) {
+      const c = st.touch[n];
+      if (off(n)) { c.up = true; c.peak = Math.max(c.peak, st.ik.legs[n].lift); continue; }
+      if (!c.up) continue;
+      const jump = st.flight;
+      if (jump > 0.02) {
+        st.touchdowns.push({ foot: n, jump: true, height: jump });
+        st.landed = 0;
+        st.flight = 0;
+      } else if (st.landed > 0.09) { // else: the other foot of the same landing
+        st.touchdowns.push({ foot: n, jump: false, height: c.peak });
+      }
+      c.up = false; c.peak = 0;
+    }
+    if (!off('R') && !off('L')) st.flight = 0;
   }
 
   // ------------------------------------------------------------------ solvers
@@ -927,6 +959,7 @@ export function createAnimator({ metrics: m, side, reach, serveContactHeight }) 
 
       const frame = compose(dt);
       solve(frame, dt);
+      trackTouchdowns(dt);
     },
   };
 }

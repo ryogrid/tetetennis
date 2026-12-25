@@ -340,3 +340,21 @@ Plan: /home/ryo/.claude/plans/3d-1-mighty-ember.md
   for this study (`serve_speed_min/max` 14/22): at the default pace 86 % of points
   end on the serve, so the match runner says little about strokes.
 - Goldens regenerated: strokes and volleys changed on purpose.
+
+## Realistic sound effects
+
+- [x] Hits, bounces, net, footsteps: render modelled impacts instead of tones and plain noise
+- [x] Footsteps from the feet of the run cycle; landings after jumps; squeaks when braking
+- [x] Net: tape and mesh sound different and follow the ball's speed
+- [x] Applause, crowd voices, murmur, grunt, toss
+- [x] `npm run sound:check`
+
+### Review
+
+- The recorded hit was slowed to 0.86x and low-passed at 2.5 kHz, which removed its crack; it
+  now plays at natural pitch, starts on the strike (6 ms earlier) and stops before the
+  second knock in the file.
+- Footsteps used to play every 0.85 m whatever the feet did, and jumps had no landing.
+- `host_sfx_hit` / `host_sfx_bounce` now pass the court position, and `host_sfx_net` is new.
+  Output only: the simulation is unchanged.
+- Judged by measurement (spectrum, length, level against the old sounds), not by ear.

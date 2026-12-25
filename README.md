@@ -31,7 +31,8 @@ The game is an installable Progressive Web App: open the deployed site and
 use your browser's **Install** / **Add to Home Screen** action to run it
 full-screen, landscape, with its own icon. After the first online visit a
 service worker caches the app, so it **plays fully offline** (all graphics
-are procedural and the audio is synthesized, so there are no extra downloads).
+are procedural and the audio is synthesized around one bundled racket hit, so there are
+no extra downloads).
 
 The app icons are drawn procedurally, not stored as art; the generated PNGs and
 manifest icons live in `public/` (the generator script lives on the
@@ -200,5 +201,6 @@ automatically, so `npm run dev` / `npm run build` are all you normally need.
 CI (`.github/workflows/test.yml`) installs MoonBit, runs `moon test` on both
 backends, then `moon build` + the Vite build.
 
-All graphics are procedural and sound effects are synthesized at runtime with
-the Web Audio API — no asset downloads.
+All graphics are procedural. Sound effects are synthesized (`src/sound/synth.js`)
+around one bundled racket hit; `npm run sound:check` renders and checks them, and
+`node scripts/sound-check.mjs --wav DIR` writes them out to listen to.

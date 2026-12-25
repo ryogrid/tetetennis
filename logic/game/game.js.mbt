@@ -981,7 +981,7 @@ fn Game::execute_serve(
   ms.point_state = Rally
   ms.ball_stamp = ms.ball_stamp + 1
   let speed = @vec.hypot3(res.vx, res.vy, res.vz)
-  @ffi.host_sfx_hit(self.host, speed, "serve", b.px / 5.5, false)
+  @ffi.host_sfx_hit(self.host, speed, "serve", b.px, b.pz, false)
   match @physics.predict_landing(b, ms.surface) {
     Some(l) => @ffi.host_show_landing(self.host, l.x, l.z)
     None => ()
@@ -1059,7 +1059,7 @@ fn Game::start_feed(self : Game, ms : MatchState, p : Practice) -> Unit {
       @ffi.host_start_swing(self.host, 1, shot_type_str(ty), fh, motion)
       @ffi.host_sfx_hit(
         self.host, @vec.hypot3(r.vx, r.vy, r.vz), shot_type_str(r.shot_type),
-        b.px / 5.5, r.mishit,
+        b.px, b.pz, r.mishit,
       )
       match @physics.predict_landing(b, ms.surface) {
         Some(l) => @ffi.host_show_landing(self.host, l.x, l.z)
@@ -1130,7 +1130,7 @@ fn Game::attempt_contact(
       }
       @ffi.host_sfx_hit(
         self.host, @vec.hypot3(r.vx, r.vy, r.vz), shot_type_str(r.shot_type),
-        b.px / 5.5, r.mishit,
+        b.px, b.pz, r.mishit,
       )
       if side == @rules.P {
         @ffi.host_flash_shot(self.host, shot_type_str(r.shot_type))
@@ -1298,7 +1298,7 @@ fn Game::point_end(self : Game, ms : MatchState, winner : @rules.Side, call_text
 
 ///|
 fn Game::process_bounce(self : Game, ms : MatchState, px : Double, pz : Double, speed : Double) -> Unit {
-  @ffi.host_sfx_bounce(self.host, speed, ms.surface_id)
+  @ffi.host_sfx_bounce(self.host, speed, ms.surface_id, px, pz)
   @ffi.host_bounce_fx(self.host, px, pz, speed, ms.surface_id)
   // Hawk-Eye: a bounce within ~10 cm of the singles sideline/baseline
   let ax = if px < 0.0 { -px } else { px }
@@ -1863,11 +1863,12 @@ fn Game::rally_step(self : Game, ms : MatchState, dt : Double) -> Unit {
     return
   }
   ms.events.clear()
+  let in_speed = @vec.hypot3(b.vx, b.vy, b.vz) // before the net takes the pace off
   @physics.step_ball(b, dt, ms.surface, ms.events)
   for e in ms.events {
     match e {
-      @physics.Net(_) => {
-        @ffi.host_sfx(self.host, "sfxNet")
+      @physics.Net(tape) => {
+        @ffi.host_sfx_net(self.host, in_speed, tape, b.px)
         if ms.rally_phase == Serve {
           ms.serve_net_touched = true
         }
@@ -1925,15 +1926,19 @@ fn Game::point_over_step(self : Game, ms : MatchState, dt : Double) -> Unit {
   let b = ms.ball
   if b.active {
     ms.events.clear()
+    let in_speed = @vec.hypot3(b.vx, b.vy, b.vz)
     @physics.step_ball(b, dt, ms.surface, ms.events)
     for e in ms.events {
       match e {
         @physics.Bounce(bx, _, bz, speed) =>
           if speed > 2.0 {
-            @ffi.host_sfx_bounce(self.host, speed, ms.surface_id)
+            @ffi.host_sfx_bounce(self.host, speed, ms.surface_id, bx, bz)
             @ffi.host_bounce_fx(self.host, bx, bz, speed, ms.surface_id)
           }
-        @physics.Net(_) => ()
+        @physics.Net(tape) =>
+          if in_speed > 2.0 {
+            @ffi.host_sfx_net(self.host, in_speed, tape, b.px)
+          }
       }
     }
     let sp = @vec.hypot3(b.vx, b.vy, b.vz)

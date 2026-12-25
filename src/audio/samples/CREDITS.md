@@ -1,9 +1,8 @@
 # Hit-sound samples (optional)
 
-The game's audio is **fully synthesized** at runtime (`src/audio.js`) and ships with no
-audio files, so it stays download-free and offline-capable. The hit sound is a 5-layer
-procedural synth (Body / Crack / Shimmer / String Ring / Brush) shaped per shot type,
-panned by contact position, with a procedural-IR reverb.
+The game's audio is synthesized (`src/sound/synth.js`) around one bundled racket hit
+(`src/sound/CREDIT.md`), so it stays offline-capable. Hits are shaped per shot type and
+strength, placed by contact position, with the echo of the court.
 
 `src/audio.js` also has an **optional sample-loading hook** (`loadSamples`). If you want
 to use recorded racket-impact samples instead of the synth, drop them here and add a
@@ -24,8 +23,8 @@ back to the synth.
 3. Ensure the files are served under `audio/samples/` (Vite copies `public/`; for a
    bundled build, place the files + manifest under `public/audio/samples/`).
 
-Loaded samples are played through the same panner + reverb bus as the synth, with a
-per-shot playback-rate tweak and a pitch jitter per hit.
+Loaded samples are played through the same panner and echo as the rendered hits, with a
+pitch jitter per hit.
 
 ## Credits
 
