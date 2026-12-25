@@ -160,6 +160,8 @@ export function createPlayerRig({ side, color, reach, serveContactHeight, scene 
     // between points: 'big' = both arms up, else a small fist pump
     celebrate(kind) { animator.celebrateNow(kind || 'point'); },
     slide() { animator.slideNow(); },
+    // feet that came down in the last tick: [{ foot, jump, height }]
+    get touchdowns() { return animator.state.touchdowns; },
 
     // per-frame cosmetic advance; `ballState` ({active,pos}|null) lets the
     // player prepare for, watch and actually meet the real ball.

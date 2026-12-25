@@ -14,18 +14,25 @@ pub type Host
 pub extern "js" fn host_sfx(h : Host, name : String) -> Unit = "(h,n)=>h.audio[n]()"
 
 ///|
+// Racket contact at court position (x, z).
 pub extern "js" fn host_sfx_hit(
   h : Host,
   speed : Double,
   shot : String,
-  pan : Double,
+  x : Double,
+  z : Double,
   jammed : Bool,
 ) -> Unit =
-  "(h,s,t,p,j)=>h.audio.sfxHit(s,t,p,j)"
+  "(h,s,t,x,z,j)=>h.audio.sfxHit(s,t,x,z,j)"
 
 ///|
-pub extern "js" fn host_sfx_bounce(h : Host, speed : Double, surface : String) -> Unit =
-  "(h,s,id)=>h.audio.sfxBounce(s,id)"
+pub extern "js" fn host_sfx_bounce(h : Host, speed : Double, surface : String, x : Double, z : Double) -> Unit =
+  "(h,s,id,x,z)=>h.audio.sfxBounce(s,id,x,z)"
+
+///|
+// Ball into the net at x; tape = it clipped the band at the top.
+pub extern "js" fn host_sfx_net(h : Host, speed : Double, tape : Bool, x : Double) -> Unit =
+  "(h,s,t,x)=>h.audio.sfxNet(s,t,x)"
 
 ///|
 pub extern "js" fn host_sfx_crowd(h : Host, intensity : Double) -> Unit =
