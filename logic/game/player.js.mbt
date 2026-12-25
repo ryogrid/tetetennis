@@ -18,7 +18,7 @@ struct Player {
   mut serve_anim : Bool
   mut serve_anim_t : Double
   mut run_phase : Double
-  // charge / Perfect-Hit state (human-driven; the CPU swings at neutral power)
+  // charge / Perfect-Hit state (human-driven; the CPU's charge comes with its swing request)
   mut charging : Bool
   mut charge : Double
   mut charge_type : @shots.ShotType
@@ -32,6 +32,7 @@ struct Player {
   mut pending_type : @shots.ShotType
   mut pending_aim_x : Double
   mut pending_aim_depth : Double
+  mut pending_charge : Double
 }
 
 ///|
@@ -71,6 +72,7 @@ fn create_player(
     pending_type: Flat,
     pending_aim_x: 0.0,
     pending_aim_depth: 0.0,
+    pending_charge: 0.0,
   }
 }
 

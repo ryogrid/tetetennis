@@ -870,7 +870,18 @@ fn Game::position_for_serve(self : Game, ms : MatchState) -> Unit {
       None => 1.4
     }
   }
-  ent(ms, rc).place(box_cx * shift, -sv_sign * (@physics.court_half_len + 0.7))
+  // ...and picks its depth by the serve it expects
+  let setback = if is_practice_ms(ms) {
+    0.0
+  } else if rc == @rules.C {
+    @ai.return_setback(ms.ai, ms.serve_number == 2)
+  } else {
+    match ms.ai_p {
+      Some(a) => @ai.return_setback(a, ms.serve_number == 2)
+      None => 0.0
+    }
+  }
+  ent(ms, rc).place(box_cx * shift, -sv_sign * (@physics.court_half_len + 0.7 + setback))
   // practice stroke feed isn't a serve: the receiver waits at centre baseline
   match ms.practice {
     Some(p) =>
@@ -895,8 +906,17 @@ fn Game::position_for_serve(self : Game, ms : MatchState) -> Unit {
   ms.p_serve_plan = None
   ent(ms, sv).end_serve_anim()
   @ffi.host_serve_anim(self.host, side_int(sv), false)
-  // tell the presentation layer how tense the upcoming point is
+  // tell the presentation layer and the CPU how tense the upcoming point is
   let sit = @rules.point_situation(ms.m)
+  if !is_practice_ms(ms) {
+    let tension = @rules.situation_tension(sit)
+    let lead = ms.m.points_c - ms.m.points_p
+    @ai.begin_point(ms.ai, tension, lead, self.rng)
+    match ms.ai_p {
+      Some(a) => @ai.begin_point(a, tension, -lead, self.rng)
+      None => ()
+    }
+  }
   @ffi.host_point_situation(self.host, sit)
   @ffi.host_tension(self.host, @rules.situation_tension(sit))
 }
@@ -1250,6 +1270,11 @@ fn Game::point_end(self : Game, ms : MatchState, winner : @rules.Side, call_text
   }
   st.p_came_net = false
   st.c_came_net = false
+  @ai.end_point(ms.ai, winner == @rules.C)
+  match ms.ai_p {
+    Some(a) => @ai.end_point(a, winner == @rules.P)
+    None => ()
+  }
   let pre_server = ms.m.server
   // per-point log for the autotune match report (autotune.js.mbt)
   ms.point_log.push({
@@ -1642,6 +1667,7 @@ pub fn fixed_update(dt : Double) -> Unit {
           // aim is hitter-frame (mirror-invariant) — no un-mirror needed
           ms.human.pending_aim_x = mv.swing_aim_x
           ms.human.pending_aim_depth = mv.swing_aim_depth
+          ms.human.pending_charge = mv.swing_charge
           let motion = @shots.swing_motion(
             ms.bounces, b.py, b.pz, mv.swing_type, volley_forecourt,
           )
@@ -1702,6 +1728,7 @@ pub fn fixed_update(dt : Double) -> Unit {
         cpu_swinging: ms.cpu.swinging,
         human_x: ms.human.pos_x,
         human_z: ms.human.pos_z,
+        human_vx: ms.human.vel_x,
         game_time: ms.time,
         can_hit: b.active && ms.last_hit_by == Some(@rules.P),
         bounced: ms.bounces > 0,
@@ -1715,6 +1742,7 @@ pub fn fixed_update(dt : Double) -> Unit {
         ms.cpu.pending_type = mv.swing_type
         ms.cpu.pending_aim_x = mv.swing_aim_x
         ms.cpu.pending_aim_depth = mv.swing_aim_depth
+        ms.cpu.pending_charge = mv.swing_charge
         let motion = @shots.swing_motion(
           ms.bounces, b.py, b.pz, mv.swing_type, volley_forecourt,
         )
@@ -1747,7 +1775,8 @@ pub fn fixed_update(dt : Double) -> Unit {
       ph.contact_done = true
       self.attempt_contact(
         ms, @rules.P, ph.pending_type, ph.pending_aim_x, ph.pending_aim_depth,
-        power_mul=1.0,
+        power_mul=1.0 + charge_power_bonus * ph.pending_charge,
+        charge_cc=ph.pending_charge,
       )
       |> ignore
     }
@@ -1772,7 +1801,9 @@ pub fn fixed_update(dt : Double) -> Unit {
     pc.contact_done = true
     self.attempt_contact(
       ms, @rules.C, pc.pending_type, pc.pending_aim_x, pc.pending_aim_depth,
-      power_mul=1.0, // CPU swings at the neutral baseline
+      // charged like a human swing, as far as the level goes for it
+      power_mul=1.0 + charge_power_bonus * pc.pending_charge,
+      charge_cc=pc.pending_charge,
     )
     |> ignore
   }
@@ -1798,17 +1829,19 @@ pub fn fixed_update(dt : Double) -> Unit {
             }
           }
         None =>
-          if server(ms) == @rules.C && ms.state_timer > 1.0 {
+          if server(ms) == @rules.C && ms.state_timer > @ai.serve_pause(ms.ai) {
             ms.cpu_serve_plan = Some(
-              @ai.choose_serve(ms.ai, ms.serve_number == 2, self.rng),
+              @ai.choose_serve(ms.ai, ms.serve_number == 2, ms.court_side == Deuce, self.rng),
             )
             self.start_toss(ms)
           } else if self.cpu_vs_cpu &&
             server(ms) == @rules.P &&
-            ms.state_timer > 1.0 {
+            ms.state_timer > @ai.serve_pause(p_ai(ms)) {
             // CPU-vs-CPU: the P-side AI serves with the same plan machinery
             ms.p_serve_plan = Some(
-              @ai.choose_serve(p_ai(ms), ms.serve_number == 2, self.rng),
+              @ai.choose_serve(
+                p_ai(ms), ms.serve_number == 2, ms.court_side == Deuce, self.rng,
+              ),
             )
             self.start_toss(ms)
           }

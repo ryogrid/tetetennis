@@ -322,7 +322,13 @@ pub fn predict_hit_point_fall(
   None
 }
 
-// Candidate contact points between the first and second bounce on that side.
+// Balls are taken out of the air only this close to the net (m).
+///|
+let volley_depth : Double = 6.8
+
+// Candidate contact points between the first and second bounce on that side,
+// plus, with `volley`, before the first one near the net. Also returns when the
+// first bounce happens (0 if it already has).
 ///|
 pub fn sample_hit_points(
   b : Ball,
@@ -331,34 +337,49 @@ pub fn sample_hit_points(
   max_t~ : Double = 6.0,
   every~ : Double = 0.06,
   already_bounced~ : Bool = false,
-) -> Array[PosT] {
+  volley~ : Bool = false,
+) -> (Array[PosT], Double) {
   let sim = copy_ball(b)
   let ev : Array[Event] = []
   let out : Array[PosT] = []
   let mut bounces = if already_bounced { 1 } else { 0 }
+  let mut bounce_t = 0.0
   let mut next_sample = 0.0
   for t = 0.0; t < max_t; t = t + predict_dt {
     ev.clear()
     step_ball(sim, predict_dt, surface, ev)
     for e in ev {
       match e {
-        Bounce(_, _, ez, _) => if @vec.dsign(ez) == side_z_sign { bounces = bounces + 1 }
+        Bounce(_, _, ez, _) =>
+          if @vec.dsign(ez) == side_z_sign {
+            if bounces == 0 {
+              bounce_t = t
+            }
+            bounces = bounces + 1
+          }
         Net(_) => ()
       }
     }
     if bounces >= 2 {
       break
     }
-    if bounces == 1 &&
+    let in_play = if bounces == 1 {
+      sim.py <= 1.9
+    } else {
+      volley && @vec.dabs(sim.pz) < volley_depth && sim.py <= 2.3
+    }
+    if in_play &&
       t >= next_sample &&
       @vec.dsign(sim.pz) == side_z_sign &&
-      sim.py >= 0.3 &&
-      sim.py <= 1.9 {
+      sim.py >= 0.3 {
       out.push({ x: sim.px, y: sim.py, z: sim.pz, t })
       next_sample = t + every
     }
   }
-  out
+  if bounces == 0 {
+    bounce_t = max_t
+  }
+  (out, bounce_t)
 }
 
 // Sampled predicted path for display.

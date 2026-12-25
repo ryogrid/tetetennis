@@ -154,7 +154,7 @@ faster than `safety_approach_rate = 3 m/s`) — it forgoes the Perfect bonus but
 rally alive. Releasing with the ball out of reach **whiffs** (a `0.25 s` cooldown).
 
 A **charge bar** (`host_charge`) shows the build-up as a fraction of `charge_max`; longer
-charge = more power with no downside. The CPU swings at the neutral baseline (`power = 1.0`);
+charge = more power with no downside. The CPU charges a little when it attacks (never on Easy);
 **Assist=Full** auto-charges and auto-releases at the sweet spot.
 
 **Charge enhancements** (scaled by `cc = clamp(charge, 0, 1)`)
@@ -256,7 +256,7 @@ Three serves (`logic/shots/serve.mbt`, `ServeType`), each `(speed_mul, θ_min°,
 | **Slice** | 0.84 | −4°–6° | curves the receiver wide to open the court |
 | **Kick** | 0.64 | 2°–14° | high net clearance, high bounce; the safe 2nd serve |
 
-Serve type is chosen before the toss (the human can pick; the CPU plans Flat/Slice on
+Serve type is chosen before the toss (the human can pick; the CPU plans Flat/Slice/Kick on
 1st serve, Kick on 2nd). The launch speed comes from the **power meter** value `p`:
 `serve_power_speed(srv, p) · type_mul`, with
 `serve_power_speed = (42 + 36·p)·(0.82 + 0.36·srv/100)·eff_pace` (`constants.mbt`). The shot
@@ -314,34 +314,56 @@ The CPU is **never** eased by Assist.
 - **Serve-return positioning** (`return_shift_factor`): the CPU receiver shifts toward the
   served box, more sharply at higher difficulty (Hard 1.7× vs Easy 1.05× the box-centre
   offset).
-- **Shot selection** is weighted scoring over candidate targets: it favours the **open
-  court** (distance from the human), penalises shots that force it to **run**, and applies
-  a **per-persona style bias** (e.g. a grinder leans topspin, a slicer leans slice). Two
-  **tactical overrides** (`tactical_shot_type`, difficulty-scaled rate) react to the human:
-  if you **rush the net** (`human_z < 5 m`) it **lobs** over you (else its deep groundstroke
-  passes you); if you **camp deep** (`human_z > 13.5 m`) it hits a **drop** to pull you in.
-- **Net rush (`should_rush_net`)**: on a short ball (the predicted strike point within
-  `net_chance_z = 9 m` of the net) that isn't fast, the AI rushes in to volley if its
-  **net-tendency** stat clears the chance threshold (`chance + net/100 > 1`). Incoming
-  serve-pace cancels the chance, so it won't charge a hard ball. When rushing it stands a
-  step **in front** of the strike point and then **holds a forward home position**
-  (`home_z = −6.5`) until a deep ball pushes it back.
+- **Net rush**: on a short, slow ball (`should_rush_net`), behind an approach shot, or now
+  and then behind its first serve, the AI comes in, waits at `z = -4.6` and **volleys**:
+  near the net `sample_hit_points` also offers it the ball before the bounce.
+- **Waiting** (`waiting_spot`): it covers the angles from your side of the court, leans
+  towards your favourite reply, drops back after a scramble, and at lower levels recovers
+  only part of the way.
 
+#### Choosing a ball (`logic/ai/tactics.mbt`)
+
+1. **Read the situation** (`read_phase`): on the run (*Defend*), hurried but close
+   (*Rushed*), in a neutral rally (*Build*), with time or a short ball (*Attack*), or taking
+   it out of the air (*AtNet*). A weaker player sometimes misreads it.
+2. **Follow or start a combination** (`patterns`): crosscourt until the line is open, slice
+   then speed up, one corner then behind you, height then a drop then over your head,
+   approach the weak wing and finish at the net. Being put on the run ends the plan.
+3. **Score every type and target** and draw from the scores (`choose_stroke`): how natural the
+   shot is in that situation, the space you leave, the ball behind you when you are already
+   running, your weaker wing, the plan's next step, today's taste, and a dislike of hitting
+   the same ball again and again. If you come in it lobs or passes; if you camp deep it
+   drops. If you move a lot after it has decided, it may change its mind.
+4. **Add charge** when attacking, and vary the pace when not.
+
+It **remembers** (`Mind`): how often each of your wings fails and whether you go crosscourt or
+down the line (old news fades), what it served last, and the score. A big point tightens a
+nervous player's swing and aim; a lead makes a good one bolder. Each match it draws a
+slightly different taste, so two matches do not feel alike.
+
+**Serves** mix flat, slice and kick, avoid the same spot over and over, look for your weaker
+wing, sometimes take pace off, and are not tossed at a fixed beat.
 
 ### 9.2 Difficulty
 
-Difficulty changes **only the CPU brain**, never the character's stats
-(`ai.mbt:difficulties`):
+Difficulty changes **only the CPU brain**, never the character's stats. Two tables: how
+well it executes (`ai.mbt:difficulties`) and how it thinks (`tactics.mbt:skill_by_id`).
 
 | | `pos_err` | `jitter` | `react` (s) | `speed_mul` | `serve_q` | `choice_noise` |
 |---|---|---|---|---|---|---|
-| **Easy** | 2.0 | 2.0 | 0.55 | 0.70 | −0.10 | 0.45 |
-| **Normal** | 1.0 | 1.0 | 0.22 | 1.0 | 0.0 | 0.25 |
-| **Hard** | 0.35 | 0.5 | 0.06 | 1.10 | 0.08 | 0.12 |
+| **Easy** | 2.0 | 2.0 | 0.55 | 0.70 | -0.10 | 0.20 |
+| **Normal** | 1.0 | 1.0 | 0.22 | 1.0 | 0.0 | 0.15 |
+| **Hard** | 0.35 | 0.5 | 0.06 | 1.10 | 0.08 | 0.10 |
 
 (`pos_err` = read accuracy, `jitter` = swing-timing variance, `react` = reaction delay,
-`speed_mul` = foot speed, `serve_q` = serve-toss quality offset, `choice_noise` =
-shot-selection randomness.)
+`speed_mul` = foot speed, `serve_q` = serve-toss quality offset, `choice_noise` = randomness
+of a shot choice.)
+
+| | plays combinations | reads the situation | uses your weaknesses | charge | recovers | goes to net | nerves |
+|---|---|---|---|---|---|---|---|
+| **Easy** | 10 % | 55 % | never | none | half way | rarely | tight |
+| **Normal** | 40 % | 85 % | half | a little | mostly | sometimes | some |
+| **Hard** | 75 % | always | fully | more | fully | often | hardly any |
 
 ### 9.3 Characters / personas
 
