@@ -10,74 +10,95 @@ import * as THREE from 'three';
 
 const VISUAL_R = 0.05; // slightly exaggerated for readability (physics uses 0.033)
 
-// Procedural tennis-ball texture: yellow-green felt base with white seam lines.
-// Drawn once on an off-screen canvas so we never load an image asset.
-function createBallTexture() {
-  const W = 256, H = 128;
-  const canvas = document.createElement('canvas');
-  canvas.width = W; canvas.height = H;
-  const ctx = canvas.getContext('2d');
+// The seam of a real ball is one closed curve that winds twice round the sphere.
+const SEAM = Array.from({ length: 121 }, (_, i) => {
+  const t = (i / 120) * Math.PI * 2;
+  const a = 0.75, b = 0.25;
+  return [
+    a * Math.cos(t) + b * Math.cos(3 * t),
+    2 * Math.sqrt(a * b) * Math.sin(2 * t),
+    a * Math.sin(t) - b * Math.sin(3 * t),
+  ];
+});
 
-  // Base felt colour with subtle noise for a fibrous look
-  const img = ctx.createImageData(W, H);
-  for (let i = 0; i < img.data.length; i += 4) {
-    // yellow-green base with small random variation
-    const r = 200 + (Math.random() - 0.5) * 18;
-    const g = 224 + (Math.random() - 0.5) * 18;
-    const b = 48 + (Math.random() - 0.5) * 14;
-    img.data[i] = r;
-    img.data[i + 1] = g;
-    img.data[i + 2] = b;
-    img.data[i + 3] = 255;
-  }
-  ctx.putImageData(img, 0, 0);
-
-  // Two white seam curves (equirectangular projection of a tennis ball)
-  ctx.strokeStyle = '#ffffff';
-  ctx.lineWidth = 3.5;
-  ctx.lineCap = 'round';
-
-  // Curve 1: sinusoidal sweep across u (x axis)
-  for (let pass = 0; pass < 2; pass++) {
-    ctx.beginPath();
-    const uOff = pass * Math.PI;
-    for (let py = 0; py <= H; py++) {
-      const v = py / H; // 0 (top) → 1 (bottom)
-      const u = 0.5 + uOff / (2 * Math.PI) + 0.18 * Math.sin(v * Math.PI * 2);
-      const px = (u * W + W) % W;
-      if (py === 0) ctx.moveTo(px, py);
-      else ctx.lineTo(px, py);
+// Felt and seam, drawn once: colour (matted wool, darker where it is worn, the
+// pale rubber seam) and height (the seam is a groove, the nap stands up).
+// Texels are measured on the sphere, so nothing is squeezed at the poles.
+function createBallTextures() {
+  const W = 384, H = 192;
+  const noise = (n) => { // smooth, wrapping, in 3D so there is no join
+    const g = Float32Array.from({ length: n * n * n }, () => Math.random());
+    const at = (x, y, z) => g[((x % n + n) % n) + n * ((y % n + n) % n) + n * n * ((z % n + n) % n)];
+    return (x, y, z) => {
+      const X = Math.floor(x), Y = Math.floor(y), Z = Math.floor(z);
+      const f = (v) => v * v * (3 - 2 * v);
+      const u = f(x - X), v = f(y - Y), w = f(z - Z);
+      const l = (a, b, t) => a + (b - a) * t;
+      return l(
+        l(l(at(X, Y, Z), at(X + 1, Y, Z), u), l(at(X, Y + 1, Z), at(X + 1, Y + 1, Z), u), v),
+        l(l(at(X, Y, Z + 1), at(X + 1, Y, Z + 1), u), l(at(X, Y + 1, Z + 1), at(X + 1, Y + 1, Z + 1), u), v), w,
+      );
+    };
+  };
+  const soft = noise(8);
+  const wool = noise(24);
+  const make = () => {
+    const c = document.createElement('canvas');
+    c.width = W; c.height = H;
+    const x = c.getContext('2d');
+    return { c, x, img: x.createImageData(W, H) };
+  };
+  const col = make(), bump = make();
+  for (let py = 0; py < H; py++) {
+    const th = ((py + 0.5) / H) * Math.PI;
+    const y = Math.cos(th), r = Math.sin(th);
+    for (let px = 0; px < W; px++) {
+      const ph = ((px + 0.5) / W) * Math.PI * 2;
+      const x = -Math.cos(ph) * r, z = Math.sin(ph) * r; // as SphereGeometry maps uv
+      let d2 = 9;
+      for (const s of SEAM) {
+        const e = (x - s[0]) ** 2 + (y - s[1]) ** 2 + (z - s[2]) ** 2;
+        if (e < d2) d2 = e;
+      }
+      const d = Math.sqrt(Math.max(0, d2 - 0.0002)); // evens out the sampled curve
+      const seam = 1 - Math.min(1, Math.max(0, (d - 0.045) / 0.035));
+      const lip = Math.max(0, 1 - Math.abs(d - 0.11) / 0.05); // felt curls up at the cut edge
+      const blotch = soft(x * 3 + 9, y * 3 + 9, z * 3 + 9);
+      const nap = wool(x * 11 + 40, y * 11 + 40, z * 11 + 40) * 0.6 + Math.random() * 0.4;
+      const f = 0.86 + blotch * 0.14 + (nap - 0.5) * 0.28 - lip * 0.1;
+      const o = (py * W + px) * 4;
+      const mix = (a, b) => a + (b - a) * seam;
+      col.img.data.set([mix(222 * f, 236), mix(240 * f, 236), mix(66 * f, 224), 255], o);
+      const h = (0.45 + nap * 0.45 + lip * 0.15) * (1 - seam) + 0.12 * seam;
+      bump.img.data.set([h * 255, h * 255, h * 255, 255], o);
     }
-    ctx.stroke();
   }
-
-  // Blur the seams slightly for a soft edge
-  ctx.filter = 'blur(0.6px)';
-  ctx.globalAlpha = 0.3;
-  for (let pass = 0; pass < 2; pass++) {
-    ctx.beginPath();
-    const uOff = pass * Math.PI;
-    for (let py = 0; py <= H; py++) {
-      const v = py / H;
-      const u = 0.5 + uOff / (2 * Math.PI) + 0.18 * Math.sin(v * Math.PI * 2);
-      const px = (u * W + W) % W;
-      if (py === 0) ctx.moveTo(px, py);
-      else ctx.lineTo(px, py);
-    }
-    ctx.stroke();
-  }
-
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.wrapS = THREE.RepeatWrapping;
-  tex.wrapU = THREE.RepeatWrapping;
-  tex.colorSpace = THREE.SRGBColorSpace;
-  return tex;
+  return [col, bump].map(({ c, x, img }, i) => {
+    x.putImageData(img, 0, 0);
+    const tex = new THREE.CanvasTexture(c);
+    tex.wrapS = THREE.RepeatWrapping;
+    tex.anisotropy = 4;
+    if (i === 0) tex.colorSpace = THREE.SRGBColorSpace;
+    return tex;
+  });
 }
 
 let _ballTex = null;
-function ballTexture() {
-  if (!_ballTex) _ballTex = createBallTexture();
-  return _ballTex;
+function ballMaterial() {
+  if (!_ballTex) _ballTex = createBallTextures();
+  const mat = new THREE.MeshLambertMaterial({
+    map: _ballTex[0], bumpMap: _ballTex[1], bumpScale: 1.6,
+    emissive: 0x2a2f08, emissiveIntensity: 0.5,
+  });
+  // Loose fibres catch the light round the edge: the rim glows instead of
+  // darkening the way a smooth ball does, and the light wraps past the terminator.
+  mat.onBeforeCompile = (sh) => {
+    sh.fragmentShader = sh.fragmentShader.replace('#include <opaque_fragment>', `
+      float rim = 1.0 - clamp(dot(normalize(vNormal), normalize(vViewPosition)), 0.0, 1.0);
+      outgoingLight += diffuseColor.rgb * (0.10 + 0.42 * rim * rim * rim);
+      #include <opaque_fragment>`);
+  };
+  return mat;
 }
 
 // Soft radial-alpha disc, reused for the bounce dust particles.
@@ -108,20 +129,14 @@ export function createBallEntity(scene) {
   const hist = [];
 
   const mesh = new THREE.Mesh(
-    new THREE.SphereGeometry(VISUAL_R, 24, 18),
-    new THREE.MeshStandardMaterial({
-      map: ballTexture(),
-      roughness: 0.88,
-      metalness: 0,
-      emissive: 0x1a1a00,
-      emissiveIntensity: 0.3,
-    }),
+    new THREE.SphereGeometry(VISUAL_R, 32, 20),
+    ballMaterial(),
   );
   mesh.castShadow = true;
   scene.add(mesh);
 
   const blob = new THREE.Mesh(
-    new THREE.CircleGeometry(0.18, 20),
+    new THREE.CircleGeometry(0.18, 40),
     new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.45 }),
   );
   blob.rotation.x = -Math.PI / 2;

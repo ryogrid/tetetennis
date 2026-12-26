@@ -431,3 +431,25 @@ Plan: /home/ryo/.claude/plans/3d-1-mighty-ember.md
 - The reach circle and sphere still show the ordinary reach, so a smash now gets 0.8 m beyond
   the sphere (it was 0.2 m).
 - Not seen in a real browser.
+
+## A more realistic net, ball, court surface and crowd
+
+- [x] Net: mesh, headband, centre strap, cable, posts with winch; top edge = physics height
+- [x] Ball: felt with fuzz, and the real seam curve
+- [x] Court: grain of the sanded paint, scuffs, ball marks, dulled areas where players stand
+- [x] Crowd: seated 3D people that breathe, follow the ball and clap
+- [x] Rendering load compared before and after, and automatic quality steps
+
+### Review
+
+- Checked in a real browser engine (WebKitGTK) with a software renderer, at 960x540:
+  rally 70 -> 94 ms, net camera 71 -> 100 ms, bird's-eye 54 -> 93 ms per frame. Triangles
+  180k -> 356k (rally), draw calls 39 -> 30, textures 5 -> 9.
+  A software renderer has no GPU, so only the ratio means something, and even that is not
+  what a phone or a PC will show. Real devices were not measured.
+- First version: 423k triangles. Detailed people only in the front rows of the side stands,
+  simpler seats and shared vertices brought it down.
+- `src/quality.js` steps down when the median frame takes over 1/45 s: resolution and simple
+  people first, then resolution only. If nothing helps (30 Hz display), it goes back up.
+- No growth in geometries, textures or programs over repeated matches.
+- The game logic was not touched.
