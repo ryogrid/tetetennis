@@ -164,6 +164,13 @@ proportionally lower. Flat and slice balls lose horizontal speed at the bounce,
 and a heavily overspun topspin ball can even kick forward — all verified by
 `moon test` (the physics checks are ported into `logic/physics`).
 
+The court, net, ball and spectators are generated in code too (`src/court/`,
+`src/entities/ball.js`), with no model or picture files. The net's top edge follows the
+height the physics uses. To keep it cheap, everything that can share a draw call does, the
+spectators move in the vertex shader, and only those near the camera are detailed.
+If frames still take too long, the game lowers its resolution and simplifies the
+spectators by itself; **Detail** in the settings (Auto / High / Low) overrides that.
+
 ## Player Model
 
 Both sides use the same all-round player tuning. The gameplay parameters are the

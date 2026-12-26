@@ -19,6 +19,7 @@ export function createRenderHost(scene, audio = null) {
   let ball = null;
   let hitEffect = null;
   let reducedMotion = false;
+  let crowdDetail = 0;
   const players = [null, null]; // [human(side 0), cpu(side 1)]
   let surfaceId = 'hard';
 
@@ -44,6 +45,8 @@ export function createRenderHost(scene, audio = null) {
     teardownMatch();
     surfaceId = ONLY_SURFACE_ID;
     court = buildCourt(surfaceId);
+    court.userData.crowd.setCalm(reducedMotion);
+    court.userData.crowd.setDetail(crowdDetail);
     scene.add(court);
 
     const pChar = CHARACTERS[ONLY_CHARACTER_INDEX] || CHARACTERS[0];
@@ -82,6 +85,8 @@ export function createRenderHost(scene, audio = null) {
           }
         }
       });
+      court.userData.crowd.dispose();
+      for (const t of court.userData.textures) t.dispose();
       court = null;
     }
     for (let i = 0; i < players.length; i++) {
@@ -110,6 +115,16 @@ export function createRenderHost(scene, audio = null) {
     setReducedMotion(on) {
       reducedMotion = !!on;
       if (hitEffect) hitEffect.setReducedMotion(reducedMotion);
+      if (court) court.userData.crowd.setCalm(reducedMotion);
+    },
+    // the stands applaud what audio lets you hear
+    crowdReact(kind) {
+      if (court && kind !== 'groan') court.userData.crowd.cheer(kind === 'cheer' ? 3 : 1.6);
+    },
+    // 0 = full, 1 = simple spectators (see quality.js)
+    setCrowdDetail(level) {
+      crowdDetail = level;
+      if (court) court.userData.crowd.setDetail(level);
     },
     bounceFx(x, z, speed, surface) { if (ball) ball.bounceFx(x, z, speed, surface); },
 
@@ -167,6 +182,7 @@ export function createRenderHost(scene, audio = null) {
       if (players[1]) players[1].tick(dt, bs);
       if (ball) ball.tick(dt);
       if (hitEffect) hitEffect.tick(dt);
+      if (court) court.userData.crowd.tick(dt, bs);
       // footstep / landing / clay-slide SFX, derived from each rig's feet (no FFI)
       if (audio) {
         for (let side = 0; side < 2; side++) {

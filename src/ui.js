@@ -564,6 +564,7 @@ export function createUI({ onVirtualKey, onMoveAxis, onSelectShot, settings, onS
       { key: 'reducedMotion', label: 'Reduced motion', opts: [[false, 'Off'], [true, 'On']] },
       { key: 'captions', label: 'Captions', opts: [[false, 'Off'], [true, 'On']] },
       { key: 'broadcast', label: 'Broadcast cam', opts: [[false, 'Off'], [true, 'On']] },
+      { key: 'detail', label: 'Detail', opts: [['auto', 'Auto'], ['high', 'High'], ['low', 'Low']] },
       { key: 'postfx', label: 'Bloom (HQ)', opts: [[false, 'Off'], [true, 'On']] },
     ];
     function render() {

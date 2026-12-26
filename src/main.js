@@ -14,6 +14,7 @@ import { createUI } from './ui.js';
 import { createRenderHost } from './render-host.js';
 import { createMinimap } from './minimap.js';
 import { createReplayBuffer } from './replay-buffer.js';
+import { createQuality } from './quality.js';
 import { registerPWA } from './pwa.js';
 
 const DT = 1 / 240; // fixed physics step (mirrors the MoonBit DT)
@@ -39,6 +40,7 @@ const prefersReduced = window.matchMedia
 const IMM_DEFAULTS = {
   lightMood: 'day', crowd: 1, grunts: true, footsteps: true, haptics: true, replays: true,
   reducedMotion: false, captions: false, broadcast: false, postfx: false,
+  detail: 'auto',
 };
 function loadImmSettings() {
   // reduced-motion defaults to the OS preference unless the user has chosen
@@ -114,6 +116,7 @@ function applyImmSetting(key, val) {
       break;
     case 'captions': captionsEnabled = val; break;
     case 'broadcast': cameraRig.setBroadcast(val); break;
+    case 'detail': quality.setMode(val); break;
     case 'postfx': postfxEnabled = val; if (val) ensureComposer(); break;
   }
 }
@@ -125,6 +128,12 @@ const ui = createUI({
   onSetting: applyImmSetting,
 });
 const render = createRenderHost(scene, audio);
+const quality = createQuality(({ pixelRatio, crowd }) => {
+  const ratio = Math.min(window.devicePixelRatio, pixelRatio);
+  renderer.setPixelRatio(ratio);
+  if (composer) composer.setPixelRatio(ratio);
+  render.setCrowdDetail(crowd);
+}, window.devicePixelRatio);
 const cameraRig = createCameraRig(camera, render);
 const minimap = createMinimap();
 
@@ -202,6 +211,7 @@ const host = {
     if (cameraRig.setTension) cameraRig.setTension(v);
   },
   onCrowdReact(kind) {
+    render.crowdReact(kind);
     if (captionsEnabled) {
       ui.caption(kind === 'groan' ? '(crowd groans)'
         : kind === 'cheer' ? '(crowd cheers)' : '(crowd reacts)');
@@ -357,6 +367,8 @@ function runReplayFrame(dt) {
 
 function frame(now) {
   requestAnimationFrame(frame);
+  // (not during playback: a clip being recorded must keep its size)
+  if (render.isActive() && !replayState) quality.frame((now - last) / 1000);
   const dt = Math.min((now - last) / 1000, 0.1);
   last = now;
 
