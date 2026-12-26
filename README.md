@@ -115,10 +115,13 @@ with both hands):
   **pink** and a subtle rising tone plays when the incoming ball enters your
   striking range — a quick cue that it's time to swing.
 - Near the net a **reach sphere** also surrounds your player, in the same colours.
-  If a smash misses and the sphere never turned pink, the ball was out of reach;
-  if it did, the swing was early or late.
+  A **smash** gets about 0.8 m beyond it, so a ball just over the sphere is still yours.
+  If it was well above, it was a good lob; otherwise the swing was early or late.
 - Near the net, any stroke that takes the ball **before it bounces** is a volley,
-  whichever shot key is held.
+  whichever shot key is held. It carries backspin, flies straight and stays low after
+  the bounce, so it is awkward to hit back.
+- A **slice** reaches a little further than the circle and forgives a poor hitting point:
+  use it to get back a ball you could not drive.
 - Serve power/accuracy depends on locking the power meter in the green band.
 
 ## Shot types

@@ -126,6 +126,10 @@ let smash_height : Double = 1.7 // contact height to qualify (m)
 ///|
 let smash_forecourt : Double = 8.5 // max distance from the net to qualify (m)
 
+// Extra punch-volley pace per metre above shoulder height.
+///|
+let volley_high_gain : Double = 0.35
+
 ///|
 let smash_theta_min : Double = -14.0
 
@@ -150,7 +154,7 @@ pub fn swing_motion(
   ty : ShotType,
   volley_forecourt : Double,
 ) -> String {
-  if ty == Flat && ball_y >= smash_height && @vec.dabs(ball_z) < smash_forecourt {
+  if is_smash_ball(ty, ball_y, ball_z) {
     "smash"
   } else if is_volley(bounces, ball_z, volley_forecourt) {
     "volley"
@@ -169,7 +173,62 @@ pub(all) struct ContactQuality {
   stretched : Bool
 }
 
+/// How far (m) the ball is outside the ordinary reach: sideways or above,
+/// whichever is worse; 0 or less = within it.
+pub fn reach_gap(
+  player_x : Double,
+  player_z : Double,
+  ball_x : Double,
+  ball_y : Double,
+  ball_z : Double,
+  stats : Stats,
+  side : @rules.Side,
+  reach_mul~ : Double = 1.0,
+) -> Double {
+  let human = side == @rules.P && !@tuning.cpu_p_active()
+  let reach = @physics.reach(stats.rea) * reach_mul +
+    (if human { reach_grace } else { 0.0 })
+  let d = @vec.hypot2(ball_x - player_x, ball_z - player_z)
+  @vec.dmax(d - reach, ball_y - (1.15 + reach))
+}
+
+///|
+/// A ball at this point, met with a flat shot, is hit as a smash.
+fn is_smash_ball(ty : ShotType, ball_y : Double, ball_z : Double) -> Bool {
+  ty == Flat && ball_y >= smash_height && @vec.dabs(ball_z) < smash_forecourt
+}
+
+///|
+/// Extra reach (m) the human gets from the shot asked for: a slice is the shot
+/// for getting a far ball back, and a smash goes up to meet a high one. The CPU
+/// is never eased.
+pub fn reach_extra(
+  ty : ShotType,
+  ball_y : Double,
+  ball_z : Double,
+  side : @rules.Side,
+) -> Double {
+  if side != @rules.P || @tuning.cpu_p_active() {
+    0.0
+  } else if ty == Slice {
+    @tuning.t.slice_reach_extra
+  } else if is_smash_ball(ty, ball_y, ball_z) {
+    @tuning.t.smash_reach_extra
+  } else {
+    0.0
+  }
+}
+
+///|
+/// Share of the quality left (1 = all) when the ball skids in low off a volley:
+/// it has to be dug out from around the ankles.
+fn low_ball_factor(ball_y : Double, aid : Bool) -> Double {
+  let depth = @vec.clampd((@tuning.t.volley_low_h - ball_y) / 0.5, 0.0, 1.0)
+  1.0 - depth * @tuning.t.volley_low_loss * (if aid { 0.5 } else { 1.0 })
+}
+
 // Contact quality q in [0,1] from player/ball geometry. side P = human.
+// `extra` widens the reach for this shot (reach_extra).
 ///|
 pub fn contact_quality(
   player_x : Double,
@@ -183,14 +242,13 @@ pub fn contact_quality(
   stats : Stats,
   side : @rules.Side,
   reach_mul~ : Double = 1.0,
+  extra~ : Double = 0.0,
 ) -> ContactQuality {
   let d = @vec.hypot2(ball_x - player_x, ball_z - player_z)
   let h = ball_y
-  let reach = @physics.reach(stats.rea) * reach_mul
+  let reach = @physics.reach(stats.rea) * reach_mul + extra
   let human = side == @rules.P && !@tuning.cpu_p_active()
-  let reach_eff = reach + (if human { reach_grace } else { 0.0 })
-  let h_max = 1.15 + reach_eff
-  if d > reach_eff || h > h_max {
+  if reach_gap(player_x, player_z, ball_x, ball_y, ball_z, stats, side, reach_mul~) > extra {
     return { q: 0.0, whiff: true, d, stretched: true }
   }
   // assist (human only) widens the forgiving bands; the CPU is never eased
@@ -365,10 +423,12 @@ pub fn compute_stroke(
   charge_cc~ : Double = 0.0,
   volley~ : Bool = false,
   reach_mul~ : Double = 1.0,
+  off_volley~ : Bool = false,
 ) -> Stroke? {
   let cq = contact_quality(
     player_x, player_z, ball_x, ball_y, ball_z, vx, vy, vz, stats, side,
     reach_mul~,
+    extra=reach_extra(shot_type, ball_y, ball_z, side),
   )
   if cq.whiff {
     return None
@@ -376,25 +436,33 @@ pub fn compute_stroke(
   // human only: soften every bad-contact penalty by lifting quality 20%
   // toward 1 (CPU-driven side P in balance studies is exempt)
   let human = side == @rules.P && !@tuning.cpu_p_active()
-  let q0 = if human { cq.q + (1.0 - cq.q) * 0.2 } else { cq.q }
   let aid = side == @rules.P && @assist.assist_on()
+  let cq_q = if off_volley { cq.q * low_ball_factor(ball_y, aid) } else { cq.q }
+  let q0 = if human { cq_q + (1.0 - cq_q) * 0.2 } else { cq_q }
   // there is no time to brush up a ball out of the air: a topspin volley is
   // punched flat
   let mut typ = if volley && shot_type == Topspin { Flat } else { shot_type }
-  if cq.stretched && typ != Slice {
+  // a full stretch overhead is still a smash for the human, only a wilder one
+  let smash_ball = is_smash_ball(shot_type, ball_y, ball_z)
+  if cq.stretched && typ != Slice && !(human && smash_ball) {
     typ = Lob // forced defensive ball
   }
   // Smash: a high point in the forecourt hit Flat becomes a downward bomb.
   // (Only when Flat was asked for: a high topspin volley is still a volley.)
-  let is_smash = shot_type == Flat &&
-    typ == Flat &&
-    ball_y >= smash_height &&
-    @vec.dabs(ball_z) < smash_forecourt
+  let is_smash = typ == Flat && smash_ball
   let do_volley = volley && !is_smash
   // A flat groundstroke has the widest hitting zone: it has no spin to bring a
   // loose contact down, so the same miss of the sweet spot costs it less.
   let flat_drive = typ == Flat && !is_smash && !do_volley
-  let q = if flat_drive { q0 + (1.0 - q0) * @tuning.t.flat_forgive } else { q0 }
+  // The human's slice is a rescue shot too, so it waives part of the loss.
+  let forgive = if flat_drive {
+    @tuning.t.flat_forgive
+  } else if human && typ == Slice {
+    @tuning.t.slice_forgive
+  } else {
+    0.0
+  }
+  let q = q0 + (1.0 - q0) * forgive
   let z_sign = match side {
     @rules.P => -1.0
     @rules.C => 1.0
@@ -468,9 +536,16 @@ pub fn compute_stroke(
   // (restrained power, flatter, very accurate, and charge barely matters). The
   // game layer passes `volley` when the ball has not bounced and is near the net.
   // A lob or drop volley the hitter asked for keeps its own arc.
-  if do_volley && shot_type != Lob && shot_type != Drop {
-    speed = speed * 0.80 // restrained block
-    def_theta_max = @vec.dmin(def_theta_max, 12.0) // punch flatter
+  // The racket comes down behind the ball: backspin holds it on a straight line and
+  // it skids off the court instead of kicking up, so it is met below the knees.
+  let punch = do_volley && typ != Lob && typ != Drop
+  if punch {
+    let cut = if typ == Slice { 1.4 } else { 1.0 }
+    // from above the shoulder it is punched away harder: dropped in gently from
+    // up there it would come down steeply and bounce high
+    let above = @vec.clampd(ball_y - 1.4, 0.0, 1.6)
+    speed = flat_speed * @tuning.t.volley_speed_mul * (1.0 + volley_high_gain * above)
+    spin_rpm = -@tuning.t.volley_backspin_rpm * cut * (0.6 + 0.4 * q)
   }
   // Topspin/Slice charge enhancements: charge amplifies each shot's identity.
   let cc = @vec.clampd(charge_cc, 0.0, 1.0)
@@ -601,7 +676,7 @@ pub fn compute_stroke(
       (1.0 + counter_gain * @vec.dmin(1.0, pace_over / 18.0) * (1.0 - jam) * q)
   }
   // slice drifts: a touch of vertical-axis spin (sign by court side of contact)
-  let y_spin = if typ == Slice {
+  let y_spin = if typ == Slice && !punch {
     @vec.dabs(spin_rpm) *
     0.27 *
     @physics.rpm_to_rads *
@@ -614,7 +689,7 @@ pub fn compute_stroke(
   // (Topspin/Slice/Lob/Drop) derives pace from the target geometry itself.
   // Reads achieved_z so poor contact collapses the modulation together with
   // the depth authority.
-  if typ == Flat && !is_smash {
+  if (typ == Flat && !is_smash) || (punch && (cell_z < 0.0 || achieved_z >= safe_depth)) {
     let safe = safe_depth
     let mul = if achieved_z >= safe {
       let deep = @physics.court_half_len - deep_margin
@@ -656,9 +731,20 @@ pub fn compute_stroke(
     y_spin_rad_s=y_spin,
     theta_min_deg=def_theta_min,
     theta_max_deg=def_theta_max,
-    drive=typ == Flat, // speed-priority for flat/smash, control for spin shots
-    long_tol=if typ == Flat && !is_smash { Some(flat_long_tol(tz)) } else { None },
-    spin_max_rad_s=(flat_spin_max + flat_spin_charge * cc) * @physics.rpm_to_rads,
+    drive=typ == Flat || punch, // speed-priority for flat/smash/volley, control for spin shots
+    long_tol=if punch {
+      Some(0.0)
+    } else if typ == Flat && !is_smash {
+      Some(flat_long_tol(tz))
+    } else {
+      None
+    },
+    spin_max_rad_s=if punch {
+      spin_rpm * @physics.rpm_to_rads // never rolled over
+    } else {
+      (flat_spin_max + flat_spin_charge * cc) * @physics.rpm_to_rads
+    },
+    margin=if punch { Some(@tuning.t.volley_net_margin) } else { None },
   )
   let mut out_vx = solved.vx
   let mut out_vz = solved.vz

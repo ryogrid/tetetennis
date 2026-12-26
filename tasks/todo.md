@@ -405,3 +405,29 @@ Plan: /home/ryo/.claude/plans/3d-1-mighty-ember.md
   for the CPU to answer.
 - CPU against CPU: all 27 goldens identical. The human golden was regenerated.
 - The effect was checked with a software rendering, not in a real browser.
+
+## Slice, hit effect, volley and smash
+
+- [x] Slice: more forgiving contact, 0.35 m more reach, reach display unchanged
+- [x] Hit effect: about half as opaque, slightly smaller and shorter
+- [x] Volley: backspin, straight line, low bounce, awkward to return
+- [x] Smash: 0.6 m more reach, with a higher jump
+- [x] Values tried in the simulator before they were kept
+
+### Review
+
+- Slices in court by distance to the ball (assist on, 16 and 24 m/s): 1.7 m 74 -> 86 %,
+  2.0 m 68 -> 80 %, 2.2 m 50 -> 75 %, 2.4 and 2.6 m 0 -> 70 %. A scripted human who only
+  slices makes 18-24 % fewer errors.
+- Volleys met at 0.6-1.1 m bounce to 0.45-0.6 m, from 1.3-1.7 m (flat) and 0.9 m (slice). The
+  CPU meets them at 0.56 m instead of 0.90 m on normal, and its errors on the reply go from
+  15 to 23 % (hard: 20 to 24 %).
+- Balls that passed over a player at the net and still landed in were all lobs. The CPU
+  lobs about one ball in five there on normal. Share of those lobs that clear the reach and
+  land in: 3.5 m from the net 23 -> 1 % (normal), 19 -> 1 % (hard); 2 m from the net
+  58 -> 13 % (normal). A good lob over someone close to the net still works.
+- The slice and smash changes are for the human only. The volley is the same for both sides.
+- Points won by the scripted human stay within about 4 points on every level.
+- The reach circle and sphere still show the ordinary reach, so a smash now gets 0.8 m beyond
+  the sphere (it was 0.2 m).
+- Not seen in a real browser.

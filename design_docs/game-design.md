@@ -188,8 +188,19 @@ across the roster (theoretical 1.875–2.25 m); the human gets +0.2 m grace.
 A **whiff** (no contact, ball plays on) occurs when the ball is out of reach
 (`d > reach`) or above the overhead limit (`h > 1.15 + reach`).
 
+Two of the human's shots reach further (`shots.mbt:reach_extra`; the CPU is never eased):
+
+- **Slice**: `slice_reach_extra = 0.35 m` more, for getting a far ball back.
+- **Smash**: `smash_reach_extra = 0.6 m` more, sideways and up, so only a good lob clears a
+  player at the net.
+
+The extra reach is a last resort: while the ball is still coming into the ordinary reach, the
+swing waits for it (`attempt_contact`, `can_wait`). The reach circle and sphere keep showing
+the ordinary reach.
+
 A **flat groundstroke** then waives `flat_forgive = 65 %` of its remaining quality loss:
-it has no spin to bring a loose contact down, so it gets the widest hitting zone.
+it has no spin to bring a loose contact down, so it gets the widest hitting zone. The human's
+**slice** waives `slice_forgive = 50 %`: it is the low-risk shot from a bad position.
 
 Low `q` widens the error model: lateral/depth aim noise and a small speed/spin jitter
 all scale with `(1 + 2.2·(1 − q))`, so "hitting hard from a bad position" sprays the
@@ -207,7 +218,8 @@ index   = contact × (0.6 + 0.4 × charge)      (halved on a mishit)
 The hitting point leads: a clean hit without charge gives 0.6, with a full charge 1.0, and
 charge cannot make a poor hit look good. For a serve, `contact` comes from the accuracy of
 the power meter and `charge` is its power. The colour runs continuously from blue (0)
-through pale yellow (0.45), yellow (0.62) and orange (0.8) to red (1); the size only goes
+through pale yellow (0.45), yellow (0.62) and orange (0.8) to red (1), at about half opacity
+so that the ball and the court stay visible; the size only goes
 from 85 % to 115 %. The index is feedback, it does not feed back into the shot.
 
 ### 6.4 Shot placement & aim
@@ -253,11 +265,15 @@ drives a "SMASH!" cue.
 
 **Any stroke** taken **out of the air** (the ball has not bounced, `ms.bounces == 0`)
 within `volley_forecourt = 7 m` of the net is a **Volley** (`shots.mbt:is_volley`
-→ `compute_stroke`; Topspin is punched flat, Lob and Drop keep their own arc): a block/punch with **restrained power** (×0.80, and charge barely
-matters — `power`/charge are neutralised), a **flatter** punch (θ capped at 12°), and
-**much tighter aim** (error ×0.4). It is the way to rush the net and *accurately* finish a
-weak ball, distinct from baseline power shots. A high forecourt flat still prefers the
-Smash (§6.6).
+→ `compute_stroke`; Lob and Drop keep their own arc): a punch with **restrained power**
+(×`volley_speed_mul` 0.9, a little more from above the shoulder; charge is neutralised),
+**backspin** (`volley_backspin_rpm` 2000, ×1.4 with Slice) that holds it on a straight, low
+line, and **much tighter aim** (error ×0.4). It skids off the court: met between 0.6 and 1.1 m
+it comes up to 0.45-0.6 m, where it used to come up to 1.3-1.7 m (flat) or 0.9 m (slice).
+
+Digging that ball out is hard. After the bounce of a volley, contact below `volley_low_h`
+0.75 m loses quality, up to `volley_low_loss` 50 % at 0.25 m (half of that for the human with
+assist on). It applies to both sides. A high forecourt flat still prefers the Smash (§6.6).
 
 ## 7. Serve
 
@@ -412,7 +428,8 @@ you can't see your own contact point from there, several on-court aids are rende
 - **Reach circle** — a circle on the court that is **blue** normally and turns **pink**
   (with a rising tone) when the ball enters your striking range.
 - **Reach sphere** — within ~8 m of the net the same range is also drawn as a translucent
-  sphere around the player (centre 1.15 m up, radius = reach), in the circle's colours, so
+  sphere around the player (centre 1.15 m up, radius = reach; a smash gets 0.8 m further than
+  that, §6.3), in the circle's colours, so
   a ball that is too high can be told from a swing that is early or late.
 - **Open-court highlight** (`host_open_court`, `open_court_enabled`) — a translucent green
   patch on the side the CPU has vacated while you're on strike, marking where a winner is.
