@@ -195,6 +195,21 @@ Low `q` widens the error model: lateral/depth aim noise and a small speed/spin j
 all scale with `(1 + 2.2·(1 − q))`, so "hitting hard from a bad position" sprays the
 ball. This is the central risk/reward dial.
 
+**Hit effect.** When the human's racket meets the ball (strokes, volleys, smashes and
+serves), a short burst appears at the ball (`host_hit_fx` → `src/entities/hit-effect.js`).
+One index sums up how good the shot was (`shots.mbt:shot_index`):
+
+```
+contact = (q − 0.2) / 0.8            (0..1; the human's q is never below 0.2)
+index   = contact × (0.6 + 0.4 × charge)      (halved on a mishit)
+```
+
+The hitting point leads: a clean hit without charge gives 0.6, with a full charge 1.0, and
+charge cannot make a poor hit look good. For a serve, `contact` comes from the accuracy of
+the power meter and `charge` is its power. The colour runs continuously from blue (0)
+through pale yellow (0.45), yellow (0.62) and orange (0.8) to red (1); the size only goes
+from 85 % to 115 %. The index is feedback, it does not feed back into the shot.
+
 ### 6.4 Shot placement & aim
 
 A per-type default landing depth (Flat 6.5 m, Topspin 8.0 m, Slice/Lob 5.5 m, pulled

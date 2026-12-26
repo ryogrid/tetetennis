@@ -248,11 +248,13 @@ pub fn aim_cells(ax : Double, az : Double) -> (Double, Double) {
 /// Hitter-frame cell -> (lateral offset toward the hitter's right, depth
 /// from the net) for rally shots. Single lateral presses use the safe side
 /// margin; diagonals hug the corner. Drop keeps its short identity with its
-/// own depth rows.
+/// own depth rows. `human` = aim further inside the lines: a person points in
+/// a direction and expects it to stay in, the CPU weighs the risk itself.
 pub fn rally_cell_target(
   cell_x : Double,
   cell_z : Double,
   typ : ShotType,
+  human~ : Bool = false,
 ) -> (Double, Double) {
   // Diagonals (corners) get their own looser depth + width than the straight
   // rows, so a corner aim is aggressive but not a near-certain out.
@@ -261,13 +263,22 @@ pub fn rally_cell_target(
     if cell_z > 0.0 { 3.8 } else if cell_z < 0.0 { 1.8 } else { 2.4 }
   } else if cell_z > 0.0 {
     @physics.court_half_len -
-    (if is_corner { @tuning.t.aim_corner_deep_margin } else { @tuning.t.aim_deep_margin })
+    (match (human, is_corner) {
+      (false, false) => @tuning.t.aim_deep_margin
+      (false, true) => @tuning.t.aim_corner_deep_margin
+      (true, false) => @tuning.t.aim_human_deep_margin
+      (true, true) => @tuning.t.aim_human_corner_deep_margin
+    })
   } else if cell_z < 0.0 {
     if is_corner { @tuning.t.aim_corner_short_depth } else { @tuning.t.aim_short_depth }
+  } else if human {
+    @tuning.t.aim_human_safe_depth
   } else {
     @tuning.t.aim_safe_depth
   }
-  let margin = if is_corner {
+  let margin = if human {
+    @tuning.t.aim_human_side_margin
+  } else if is_corner {
     @tuning.t.aim_corner_margin
   } else {
     @tuning.t.aim_side_safe_margin
@@ -310,6 +321,29 @@ pub(all) struct Stroke {
 
 // Compute a stroke. side P hits toward -z, C toward +z. aim_depth +1 deep / -1
 // short. Returns None on whiff.
+///|
+/// How good the human's shot was, 0..1, from the hitting point and the charge
+/// together: index = contact * (0.6 + 0.4 * charge). `contact` is the quality
+/// rescaled so that the worst ball still reached is 0. The hitting point
+/// leads: charge adds up to two thirds to a clean hit, and cannot make a poor
+/// one look good. A mishit halves the result. Shown as the hit effect only;
+/// it changes nothing about the shot.
+pub fn shot_index(q : Double, charge : Double, mishit~ : Bool = false) -> Double {
+  // compute_stroke lifts the human's quality to at least 0.2
+  let contact = @vec.clampd((q - 0.2) / 0.8, 0.0, 1.0)
+  let index = contact * (0.6 + 0.4 * @vec.clampd(charge, 0.0, 1.0))
+  if mishit { index * 0.5 } else { index }
+}
+
+///|
+/// The same index for a serve: the meter gives both the accuracy (its worst
+/// value 0.4 counts as 0) and the power.
+pub fn serve_index(power : Double) -> Double {
+  let p = @vec.clampd(power, 0.0, 1.0)
+  let contact = @vec.clampd((serve_accuracy(p) - 0.4) / 0.6, 0.0, 1.0)
+  contact * (0.6 + 0.4 * p)
+}
+
 ///|
 pub fn compute_stroke(
   player_x : Double,
@@ -374,7 +408,17 @@ pub fn compute_stroke(
   // power modulation the hitter can only execute on clean contact. Lateral
   // aim keeps full authority (the error model already widens with bad q).
   let (cell_x, cell_z) = aim_cells(aim_x, aim_depth)
-  let (x_right, cell_depth) = rally_cell_target(cell_x, cell_z, typ)
+  let (x_right, cell_depth) = rally_cell_target(cell_x, cell_z, typ, human~)
+  // the same lines bound what charging may do to the aim
+  let (side_margin, deep_margin, safe_depth) = if human {
+    (
+      @tuning.t.aim_human_side_margin,
+      @tuning.t.aim_human_deep_margin,
+      @tuning.t.aim_human_safe_depth,
+    )
+  } else {
+    (@tuning.t.aim_corner_margin, @tuning.t.aim_deep_margin, @tuning.t.aim_safe_depth)
+  }
   let natural_z = match typ {
     Flat => 7.0
     Topspin => 7.5
@@ -437,8 +481,8 @@ pub fn compute_stroke(
         spin_rpm = spin_rpm * (1.0 + topspin_charge_spin_gain * cc)
         tx = @vec.clampd(
           tx * (1.0 + topspin_charge_angle * cc),
-          -(@physics.court_half_width - @tuning.t.aim_corner_margin),
-          @physics.court_half_width - @tuning.t.aim_corner_margin,
+          -(@physics.court_half_width - side_margin),
+          @physics.court_half_width - side_margin,
         )
         // short-angle "attack": under a high, controlled, angled hit, pull the
         // landing toward the service line and drive it lower & faster.
@@ -462,7 +506,7 @@ pub fn compute_stroke(
         let cur = @vec.dabs(tz)
         tz = z_sign *
           @vec.dmin(
-            @physics.court_half_len - @tuning.t.aim_deep_margin,
+            @physics.court_half_len - deep_margin,
             cur + slice_charge_depth * cc,
           )
       }
@@ -571,9 +615,9 @@ pub fn compute_stroke(
   // Reads achieved_z so poor contact collapses the modulation together with
   // the depth authority.
   if typ == Flat && !is_smash {
-    let safe = @tuning.t.aim_safe_depth
+    let safe = safe_depth
     let mul = if achieved_z >= safe {
-      let deep = @physics.court_half_len - @tuning.t.aim_deep_margin
+      let deep = @physics.court_half_len - deep_margin
       1.0 + 0.05 * (achieved_z - safe) / @vec.dmax(deep - safe, 0.1)
     } else {
       1.0 -

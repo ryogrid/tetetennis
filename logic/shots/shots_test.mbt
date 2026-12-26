@@ -767,7 +767,7 @@ test "9-target aiming: depth rows order deep > safe > short" {
   let (_, up_d, _, _) = cell_landing(Topspin, 0.5, 0.0, 1.0)
   let (_, none_d, _, _) = cell_landing(Topspin, 0.5, 0.0, 0.0)
   let (_, down_d, _, _) = cell_landing(Topspin, 0.5, 0.0, -1.0)
-  assert_true(up_d > none_d + 1.0) // up aims noticeably deeper
+  assert_true(up_d > none_d + 0.8) // up aims noticeably deeper
   assert_true(none_d > down_d + 3.0) // down is a genuine short ball
   // a flat drive reaches the deep line the control solver undershoots
   let (_, fup_d, _, _) = cell_landing(Flat, 0.5, 0.0, 1.0)
@@ -831,7 +831,7 @@ test "9-target aiming: side and corner cells clear the middle" {
   // depth rather than by hugging the line harder)
   assert_true(side_x > center_x + 1.5)
   assert_true(corner_x > center_x + 1.5)
-  assert_true(corner_x > 2.5)
+  assert_true(corner_x > 2.2)
 }
 
 ///|
@@ -843,13 +843,13 @@ test "9-target aiming: corners are looser than the raw lines" {
   let (_, straight_up_d, _, _) = cell_landing(Topspin, 0.5, 0.0, 1.0)
   let (_, down_corner_d, _, _) = cell_landing(Topspin, 0.5, 1.0, -1.0)
   let (_, straight_down_d, _, _) = cell_landing(Topspin, 0.5, 0.0, -1.0)
-  assert_true(up_corner_d < straight_up_d - 0.5)
+  assert_true(up_corner_d < straight_up_d - 0.3)
   assert_true(down_corner_d > straight_down_d + 0.5)
   // and the flat corner out-rate stays bounded (was ~50% before the loosening)
   let (fu_out, _, _) = cell_out_rate(Flat, 1.0, 1.0)
   let (fd_out, _, _) = cell_out_rate(Flat, 1.0, -1.0)
-  assert_true(fu_out < 0.32)
-  assert_true(fd_out < 0.25)
+  assert_true(fu_out < 0.12)
+  assert_true(fd_out < 0.08)
 }
 
 ///|
@@ -858,21 +858,22 @@ test "9-target aiming: length control collapses with poor contact" {
   // clean vs stretched contact, aiming deep then short
   let (_, up_clean, _, _) = cell_landing(Topspin, 0.5, 0.0, 1.0)
   let (_, up_stretch, _, _) = cell_landing(Topspin, 1.6, 0.0, 1.0)
-  assert_true(up_clean > up_stretch + 1.0) // stretched deep aim falls shorter
+  assert_true(up_clean > up_stretch + 0.7) // stretched deep aim falls shorter
   let (_, down_clean, _, _) = cell_landing(Topspin, 0.5, 0.0, -1.0)
   let (_, down_stretch, _, _) = cell_landing(Topspin, 1.6, 0.0, -1.0)
   assert_true(down_stretch > down_clean + 0.8) // and stretched short aim floats deeper
 }
 
 ///|
-test "9-target aiming: deep flat drive is risky, safe row is reliable" {
+test "9-target aiming: deep flat drive risks a little, safe row is reliable" {
   @assist.set_assist_level(Off)
   let (_, _, up_long, _) = cell_landing(Flat, 0.5, 0.0, 1.0)
   let (_, _, none_long, _) = cell_landing(Flat, 0.5, 0.0, 0.0)
-  // a line-hugging flat drive carries real back-out risk (but is not a coin flip)
-  assert_true(up_long > 0.15 && up_long < 0.45)
+  // the deep row still costs more errors than the safe one, but a clean flat
+  // drive no longer hugs the line
+  assert_true(up_long > none_long && up_long < 0.2)
   // the no-input safe row stays comfortably in
-  assert_true(none_long < 0.12)
+  assert_true(none_long < 0.06)
 }
 
 ///|
@@ -992,4 +993,98 @@ test "serve shapes: all types land in the box; kick clears the net higher" {
   let sl = serve_flight(ServeSlice)
   assert_true(fl.1 || ki.1 || sl.1) // at least one serve type lands in the box
   assert_true(ki.0 > 0.0) // kick clears the net
+}
+
+///|
+/// Out rate of `n` human groundstrokes aimed at (ax, az) from a clean contact.
+fn human_out_rate(ty : ShotType, ax : Double, az : Double, n : Int) -> Double {
+  let rng = @rng.Gauss::new(77)
+  let mut out = 0
+  for _i = 0; _i < n; _i = _i + 1 {
+    match
+      compute_stroke(
+        0.0, 12.2, 0.65, 1.0, 12.0, 0.0, -2.0, 12.0, characters[4].stats, ty, ax,
+        az, @rules.P, rng, power_mul=1.25, charge_cc=0.5,
+      ) {
+      None => ()
+      Some(r) => {
+        let b = @physics.make_ball()
+        b.px = 0.65
+        b.py = 1.0
+        b.pz = 12.0
+        b.vx = r.vx
+        b.vy = r.vy
+        b.vz = r.vz
+        b.sx = r.sx
+        b.sy = r.sy
+        b.sz = r.sz
+        b.activate()
+        match @physics.predict_landing(b, @physics.surface_hard) {
+          Some(l) =>
+            if l.z < -(@physics.court_half_len + @physics.line_grace) ||
+              @vec.dabs(l.x) > @physics.court_half_width + @physics.line_grace {
+              out = out + 1
+            }
+          None => ()
+        }
+      }
+    }
+  }
+  out.to_double() / n.to_double()
+}
+
+///|
+test "aiming with the direction keys: a clean human shot rarely flies out" {
+  @assist.set_assist_level(Off)
+  let types : Array[ShotType] = [Flat, Topspin, Slice]
+  let mut sum = 0.0
+  for ty in types {
+    for ax in [-1.0, 0.0, 1.0] {
+      for az in [-1.0, 0.0, 1.0] {
+        let rate = human_out_rate(ty, ax, az, 200)
+        assert_true(rate <= 0.18)
+        sum = sum + rate
+      }
+    }
+  }
+  assert_true(sum / 27.0 < 0.05)
+}
+
+///|
+test "the human aims further inside the lines than the CPU, same cells" {
+  let types : Array[ShotType] = [Flat, Topspin, Slice, Lob]
+  for ty in types {
+    for cz in [-1.0, 0.0, 1.0] {
+      let (cx, cd) = rally_cell_target(1.0, cz, ty)
+      let (hx, hd) = rally_cell_target(1.0, cz, ty, human=true)
+      assert_true(hx < cx && hx > 2.0) // still clearly a shot to that side
+      assert_true(hd <= cd)
+      let (lx, ld) = rally_cell_target(-1.0, cz, ty, human=true)
+      assert_true(lx == -hx && ld == hd)
+    }
+  }
+}
+
+///|
+test "shot index: contact leads, charge adds, a poor contact stays low" {
+  assert_true(shot_index(0.2, 1.0) == 0.0)
+  assert_true(shot_index(1.0, 1.0) == 1.0)
+  assert_true(shot_index(1.0, 0.0) == 0.6)
+  let mut prev = -1.0
+  for i = 0; i <= 20; i = i + 1 {
+    let v = shot_index(0.2 + 0.04 * i.to_double(), 0.5)
+    assert_true(v > prev) // rises with contact
+    prev = v
+  }
+  assert_true(shot_index(0.8, 1.0) > shot_index(0.8, 0.2))
+  // a full charge does not hide a poor hitting point
+  assert_true(shot_index(0.5, 1.0) < shot_index(0.9, 0.0))
+  assert_true(shot_index(0.4, 1.0, mishit=true) < shot_index(0.4, 1.0))
+}
+
+///|
+test "serve index: best in the sweet band, low when overpowered" {
+  assert_true(serve_index(0.8) > 0.9)
+  assert_true(serve_index(1.0) < 0.05)
+  assert_true(serve_index(0.3) < serve_index(0.6))
 }

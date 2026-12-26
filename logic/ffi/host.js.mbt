@@ -49,6 +49,12 @@ pub extern "js" fn host_bounce_fx(h : Host, x : Double, z : Double, speed : Doub
   "(h,x,z,s,id)=>h.render.bounceFx(x,z,s,id)"
 
 ///|
+// The human's racket met the ball at (x, y, z); index 0..1 = how good the shot
+// was (@shots.shot_index), which picks the colour and size of the burst.
+pub extern "js" fn host_hit_fx(h : Host, x : Double, y : Double, z : Double, index : Double) -> Unit =
+  "(h,x,y,z,i)=>h.render.hitFx(x,y,z,i)"
+
+///|
 // A bounce within a few cm of a singles boundary → Hawk-Eye review inset.
 pub extern "js" fn host_close_call(h : Host, x : Double, z : Double, is_in : Bool) -> Unit =
   "(h,x,z,i)=>h.ui.hawkEye(x,z,i)"
