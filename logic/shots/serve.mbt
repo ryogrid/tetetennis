@@ -138,6 +138,21 @@ pub(all) struct Serve {
 // line, with the achieved depth gated by the meter accuracy (length control
 // = internal power modulation).
 ///|
+/// Accuracy of a serve struck at meter power `p` (0..1): 1 in the sweet band,
+/// falling to 0.5 at no power and to 0.4 at full overpower.
+pub fn serve_accuracy(p : Double) -> Double {
+  let sweet_lo = @tuning.t.serve_sweet_lo
+  let sweet_hi = @tuning.t.serve_sweet_hi
+  if p <= sweet_lo {
+    0.5 + 0.5 * p / sweet_lo
+  } else if p <= sweet_hi {
+    1.0
+  } else {
+    @vec.dmax(0.35, 1.0 - (p - sweet_hi) / (1.0 - sweet_hi) * 0.6)
+  }
+}
+
+///|
 pub fn compute_serve(
   stats : Stats,
   type_ : ServeType,
@@ -169,16 +184,8 @@ pub fn compute_serve(
   // Power meter: speed grows with p; accuracy peaks in the sweet band
   // [sweet_lo, sweet_hi] (defaults [0.70, 0.88]), scales down
   // below it, and collapses in the overpower zone.
-  let sweet_lo = @tuning.t.serve_sweet_lo
-  let sweet_hi = @tuning.t.serve_sweet_hi
   let p = @vec.clampd(power, 0.0, 1.0)
-  let acc = if p <= sweet_lo {
-    0.5 + 0.5 * p / sweet_lo
-  } else if p <= sweet_hi {
-    1.0
-  } else {
-    @vec.dmax(0.35, 1.0 - (p - sweet_hi) / (1.0 - sweet_hi) * 0.6)
-  }
+  let acc = serve_accuracy(p)
   // depth row -> inset from the service line, gated by meter accuracy
   let row_inset = if cell_z > 0.0 {
     @tuning.t.serve_deep_inset

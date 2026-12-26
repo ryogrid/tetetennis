@@ -107,7 +107,11 @@ function applyImmSetting(key, val) {
     case 'footsteps': audio.setFootsteps(val); break;
     case 'haptics': input.setHaptics(val); break;
     case 'replays': replaysEnabled = val; break;
-    case 'reducedMotion': reducedMotion = val; ui.setReducedMotion(val); break;
+    case 'reducedMotion':
+      reducedMotion = val;
+      ui.setReducedMotion(val);
+      render.setReducedMotion(val);
+      break;
     case 'captions': captionsEnabled = val; break;
     case 'broadcast': cameraRig.setBroadcast(val); break;
     case 'postfx': postfxEnabled = val; if (val) ensureComposer(); break;

@@ -382,3 +382,26 @@ Plan: /home/ryo/.claude/plans/3d-1-mighty-ember.md
 - The scripted human is crude (it always recovers to the centre and aims at random), so how
   the new CPU feels to a person is for a person to judge.
 - Goldens regenerated: the CPU plays differently on purpose.
+
+## Hit effect, and safer aiming with the direction keys
+
+- [x] One index from the hitting point and the charge; burst at the ball, blue to red
+- [x] The human's nine aiming targets moved inside the lines
+- [x] Out rate per direction measured in the simulator before and after
+- [x] The CPU's aiming left as it was
+
+### Review
+
+- Even clean contacts aimed left, right or at a corner flew out 13-17 % of the time, because
+  the targets were 0.75-0.9 m from the lines and the scatter is about as wide. Side targets
+  are now 1.6 m inside, the back row 1.9 m, the back corners 2.7 m.
+- Clean contacts: left / right 13-14 -> 4 %, back 18 -> 5 %, back corners 16-17 -> 4-5 %.
+  All contacts: 28 -> 18-19 %, 22 -> 14 %, 29-30 -> 19 %. Poor contacts still fly out often
+  (corners 51 -> 41-43 %): that penalty was left alone on purpose.
+- 1.45 / 1.6 / 1.75 m were compared for the sides; beyond 1.6 the out rate hardly moved while
+  the ball came closer to the middle.
+- Scripted matches (30 per level): the human's unforced errors fell by about 25-35 %, points
+  won stayed within 3 points on easy, normal and hard, since safer balls are also easier
+  for the CPU to answer.
+- CPU against CPU: all 27 goldens identical. The human golden was regenerated.
+- The effect was checked with a software rendering, not in a real browser.

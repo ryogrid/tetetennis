@@ -51,6 +51,10 @@ pub(all) struct Tuning {
   mut aim_corner_margin : Double
   mut aim_corner_deep_margin : Double
   mut aim_corner_short_depth : Double
+  mut aim_human_side_margin : Double
+  mut aim_human_safe_depth : Double
+  mut aim_human_corner_deep_margin : Double
+  mut aim_human_deep_margin : Double
   mut aim_short_speed_drop : Double
   mut serve_deep_inset : Double
   mut serve_safe_inset : Double
@@ -135,6 +139,11 @@ fn defaults() -> Tuning {
     aim_corner_margin: 0.75, // corner cells x = half_width - margin (looser)
     aim_corner_deep_margin: 2.05, // up-corner depth = half_len - margin (less deep)
     aim_corner_short_depth: 4.60, // down-corner depth (deeper than the straight short row)
+    // the human aims further inside the lines than the CPU does
+    aim_human_side_margin: 1.6, // side and corner cells x = half_width - margin
+    aim_human_safe_depth: 8.6, // none/left/right row depth
+    aim_human_corner_deep_margin: 2.7, // up-corner depth = half_len - margin
+    aim_human_deep_margin: 1.9, // up-row depth = half_len - margin
     aim_short_speed_drop: 0.28, // max flat-drive speed cut at the shortest depth
     serve_deep_inset: 0.35, // up-row inset from the service line
     serve_safe_inset: 1.20, // none-row inset
@@ -242,6 +251,10 @@ pub fn reset_params() -> Unit {
   t.aim_corner_margin = d.aim_corner_margin
   t.aim_corner_deep_margin = d.aim_corner_deep_margin
   t.aim_corner_short_depth = d.aim_corner_short_depth
+  t.aim_human_side_margin = d.aim_human_side_margin
+  t.aim_human_safe_depth = d.aim_human_safe_depth
+  t.aim_human_corner_deep_margin = d.aim_human_corner_deep_margin
+  t.aim_human_deep_margin = d.aim_human_deep_margin
   t.aim_short_speed_drop = d.aim_short_speed_drop
   t.serve_deep_inset = d.serve_deep_inset
   t.serve_safe_inset = d.serve_safe_inset
@@ -313,6 +326,10 @@ pub fn set_param(name : String, v : Double) -> Bool {
     "aim_corner_margin" => t.aim_corner_margin = v
     "aim_corner_deep_margin" => t.aim_corner_deep_margin = v
     "aim_corner_short_depth" => t.aim_corner_short_depth = v
+    "aim_human_side_margin" => t.aim_human_side_margin = v
+    "aim_human_safe_depth" => t.aim_human_safe_depth = v
+    "aim_human_corner_deep_margin" => t.aim_human_corner_deep_margin = v
+    "aim_human_deep_margin" => t.aim_human_deep_margin = v
     "aim_short_speed_drop" => t.aim_short_speed_drop = v
     "serve_deep_inset" => t.serve_deep_inset = v
     "serve_safe_inset" => t.serve_safe_inset = v
@@ -387,6 +404,10 @@ pub fn get_param(name : String) -> Double {
     "aim_corner_margin" => t.aim_corner_margin
     "aim_corner_deep_margin" => t.aim_corner_deep_margin
     "aim_corner_short_depth" => t.aim_corner_short_depth
+    "aim_human_side_margin" => t.aim_human_side_margin
+    "aim_human_safe_depth" => t.aim_human_safe_depth
+    "aim_human_corner_deep_margin" => t.aim_human_corner_deep_margin
+    "aim_human_deep_margin" => t.aim_human_deep_margin
     "aim_short_speed_drop" => t.aim_short_speed_drop
     "serve_deep_inset" => t.serve_deep_inset
     "serve_safe_inset" => t.serve_safe_inset

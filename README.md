@@ -99,6 +99,8 @@ with both hands):
   green ◎ when you are on the spot).
 - **Charge bar** — while you hold a stroke, a bar fills smoothly; longer charge =
   more power with no downside. Release in the sweet spot for a Perfect Hit.
+- **Hit effect** — a burst at the ball when you hit it. Red and yellow mean a good shot
+  (clean hitting point, long charge), blue a poor one.
 - **Serve power meter** (during your serve) — a horizontal meter oscillates;
   hit when it is in the green band for a fast, accurate serve. Overpowering it
   serves harder but sprays.

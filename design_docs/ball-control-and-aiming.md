@@ -85,6 +85,30 @@ undershoots) — aggressive but no longer a near-certain out. Levers:
 (depth). The straight up row keeps its ~28% long ギリギリ risk on the centre
 line via `aim_deep_margin` 0.90.
 
+**The human aims further inside the lines.** The table above is what the CPU
+uses. For the human's strokes (`human` in `compute_stroke`) the same nine cells
+map to these targets, because holding a direction means "over there", not "on
+the line", and the scatter below still has to fit inside the court:
+
+| tunable | default | human target |
+|---|---|---|
+| `aim_human_side_margin` | 1.60 | side and corner x = ±(4.115 − 1.60) = **±2.515** |
+| `aim_human_safe_depth` | 8.60 | none/left/right row depth |
+| `aim_human_deep_margin` | 1.90 | up-row depth = 11.885 − 1.90 = **9.985** |
+| `aim_human_corner_deep_margin` | 2.70 | up-corner depth = 11.885 − 2.70 = **9.185** |
+
+The short rows are shared. The error model (scatter, mishits, loss of length
+control with a poor hitting point) is the same as before. Out rate of the human's
+strokes, 502 contacts recorded from scripted matches, flat / topspin / slice at
+three charges, before → after:
+
+| direction | clean contact (q ≥ 0.8) | all contacts |
+|---|---|---|
+| left / right | 13–14 % → 4 % | 28 % → 18–19 % |
+| back | 18 % → 5 % | 22 % → 14 % |
+| back left / back right | 16–17 % → 4–5 % | 29–30 % → 19 % |
+| short left / short right | 11–13 % → 2 % | 27 % → 17 % |
+
 Special cases:
 - **Drop** keeps its identity (a Drop must stay short even with no input):
   depth rows up/none/down = **3.8 / 2.4 / 1.8** (constants in shots.mbt, not

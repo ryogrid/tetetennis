@@ -5,6 +5,7 @@
 import * as THREE from 'three';
 import { buildCourt } from './court.js';
 import { createBallEntity } from './entities/ball.js';
+import { createHitEffect } from './entities/hit-effect.js';
 import { createPlayerRig } from './entities/player.js';
 import { CHARACTERS, reachRadius, serveContactHeight } from './characters.js';
 
@@ -16,6 +17,8 @@ const REACH_HOT = 0xff50a0;  // pink (ball in range)
 export function createRenderHost(scene, audio = null) {
   let court = null;
   let ball = null;
+  let hitEffect = null;
+  let reducedMotion = false;
   const players = [null, null]; // [human(side 0), cpu(side 1)]
   let surfaceId = 'hard';
 
@@ -60,6 +63,8 @@ export function createRenderHost(scene, audio = null) {
       scene,
     });
     ball = createBallEntity(scene);
+    hitEffect = createHitEffect(scene);
+    hitEffect.setReducedMotion(reducedMotion);
   }
 
   function teardownMatch() {
@@ -83,6 +88,7 @@ export function createRenderHost(scene, audio = null) {
       if (players[i]) { players[i].dispose(); players[i] = null; }
     }
     if (ball) { ball.dispose(); ball = null; }
+    if (hitEffect) { hitEffect.dispose(); hitEffect = null; }
   }
 
   return {
@@ -99,6 +105,12 @@ export function createRenderHost(scene, audio = null) {
     },
     showTrail(arr, idealIdx, idealIdx2) { if (ball) ball.showTrail(arr, idealIdx, idealIdx2); },
     hideTrail() { if (ball) ball.hideTrail(); },
+    // burst where the human's racket met the ball; index 0..1 = shot quality
+    hitFx(x, y, z, index) { if (hitEffect) hitEffect.show(x, y, z, index); },
+    setReducedMotion(on) {
+      reducedMotion = !!on;
+      if (hitEffect) hitEffect.setReducedMotion(reducedMotion);
+    },
     bounceFx(x, z, speed, surface) { if (ball) ball.bounceFx(x, z, speed, surface); },
 
     setPlayer(side, x, z, vx, vz) {
@@ -154,6 +166,7 @@ export function createRenderHost(scene, audio = null) {
       if (players[0]) players[0].tick(dt, bs);
       if (players[1]) players[1].tick(dt, bs);
       if (ball) ball.tick(dt);
+      if (hitEffect) hitEffect.tick(dt);
       // footstep / landing / clay-slide SFX, derived from each rig's feet (no FFI)
       if (audio) {
         for (let side = 0; side < 2; side++) {

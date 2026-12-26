@@ -1007,6 +1007,7 @@ fn Game::execute_serve(
     None => ()
   }
   if sv == @rules.P {
+    @ffi.host_hit_fx(self.host, b.px, b.py, b.pz, @shots.serve_index(power))
     @ffi.host_flash_shot(self.host, serve_flash_str(ty))
     // user's serve: show serve type + speed together
     @ffi.host_serve_info(self.host, serve_label(ty), speed * 3.6)
@@ -1153,6 +1154,10 @@ fn Game::attempt_contact(
         b.px, b.pz, r.mishit,
       )
       if side == @rules.P {
+        @ffi.host_hit_fx(
+          self.host, b.px, b.py, b.pz,
+          @shots.shot_index(r.q, charge_cc, mishit=r.mishit),
+        )
         @ffi.host_flash_shot(self.host, shot_type_str(r.shot_type))
         // hitting-point quality (0..100) feedback on the left of the screen
         @ffi.host_hit_quality(self.host, (r.q * 100.0).to_int())

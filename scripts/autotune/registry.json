@@ -298,6 +298,38 @@
       "symbol": "up-corner depth margin from the baseline",
       "kind": "absolute"
     },
+    "aim_human_side_margin": {
+      "default": 1.6,
+      "min": 0.6,
+      "max": 2.4,
+      "file": "logic/tuning/tuning.mbt",
+      "symbol": "human side and corner cells, margin from the sideline",
+      "kind": "absolute"
+    },
+    "aim_human_safe_depth": {
+      "default": 8.6,
+      "min": 7.5,
+      "max": 10,
+      "file": "logic/tuning/tuning.mbt",
+      "symbol": "human none/left/right row depth",
+      "kind": "absolute"
+    },
+    "aim_human_corner_deep_margin": {
+      "default": 2.7,
+      "min": 0.6,
+      "max": 3.5,
+      "file": "logic/tuning/tuning.mbt",
+      "symbol": "human up-corner depth margin from the baseline",
+      "kind": "absolute"
+    },
+    "aim_human_deep_margin": {
+      "default": 1.9,
+      "min": 0.4,
+      "max": 3.0,
+      "file": "logic/tuning/tuning.mbt",
+      "symbol": "human up-row depth margin from the baseline",
+      "kind": "absolute"
+    },
     "aim_corner_short_depth": {
       "default": 4.6,
       "min": 3.2,
