@@ -65,6 +65,7 @@ export function createAnimator({ metrics: m, side, reach, serveContactHeight }) 
   // The human also gets a small grace distance, and more on returns of serve.
   // Overestimating only means the racket is in place early and waits.
   const humanReach = reach * 1.25 + 0.25;
+  const humanReachH = 1.15 + reach + 0.2; // the logic's ordinary limit upwards
 
   const maxLeg = (m.thighLen + m.shinLen) * 0.992;
   const maxArm = (m.upperArmLen + m.wristLen) * 0.995;
@@ -151,12 +152,17 @@ export function createAnimator({ metrics: m, side, reach, serveContactHeight }) 
     const mo = strokeMotion(type, fh, motion);
     const ready = st.prep.fh === fh ? st.prep.p : -1;
     // The human's contact is the first moment the ball is in reach inside the
-    // timing window; the CPU always hits at the nominal time.
+    // timing window, or, for the longer reach of a slice or a smash, when it is
+    // nearest; the CPU always hits at the nominal time.
     let tc = CONTACT_T;
     if (side === 0 && incoming(0.3)) {
+      let near = 0.6;
       for (let t = CONTACT_T - WINDOW; t <= CONTACT_T + WINDOW; t += 0.01) {
         const b = ballAfter(t);
-        if (b && Math.hypot(b[0], b[2]) <= humanReach) { tc = t; break; }
+        if (!b) continue;
+        const gap = Math.max(Math.hypot(b[0], b[2]) - humanReach, b[1] - humanReachH);
+        if (gap < near) { near = gap; tc = t; }
+        if (gap <= 0) break;
       }
     }
     startFade(0.07);
@@ -193,7 +199,7 @@ export function createAnimator({ metrics: m, side, reach, serveContactHeight }) 
         const b = incoming(0.3) ? ballAfter(Math.max(0, s.tc - s.t)) : null;
         // still coming at the planned moment: wait on the ball a little longer
         if (b && s.t > s.tc && s.t < CONTACT_T + WINDOW && b[2] < 0.4) s.tc = s.t;
-        if (b && Math.hypot(b[0], b[2]) < reach * 1.5 && b[1] < 3.2) s.ball = toCourt(b);
+        if (b && Math.hypot(b[0], b[2]) < reach * 1.5 && b[1] < 4.3) s.ball = toCourt(b);
       }
     }
     if (s.t > s.tc + FOLLOW_T + RECOVER_T) { st.swing = null; st.lunge = st.shift; }
@@ -376,12 +382,14 @@ export function createAnimator({ metrics: m, side, reach, serveContactHeight }) 
       gap = sub(ball, sweet);
       const h = Math.hypot(gap[0], gap[2]);
       const far = h > 1e-6 ? (clamp(h - 0.14, 0, 10) / h) * 0.6 : 0;
-      const cap = Math.min(1, 0.74 / Math.max(1e-6, h * far));
+      const cap = Math.min(1, 1.15 / Math.max(1e-6, h * far));
       // jammed: the body gets out of the ball's way instead of the arm folding
       const inside = sweet[1] < 2 && gap[0] * sweet[0] < 0 ? clamp(gap[0], -0.5, 0.5) : 0;
+      // a smash above arm's length is a real jump, up to what legs can do
+      const leap = s && sweet[1] > 2 ? clamp(gap[1] - 0.35, 0, 0.42) * 0.95 : 0;
       const target = [
         inside || gap[0] * far * cap,
-        clamp(gap[1], -0.55, 0) * (sweet[1] > 2 ? 0.55 : 0.42) + clamp(gap[1] - 0.2, 0, 0.8) * 0.34,
+        clamp(gap[1], -0.55, 0) * (sweet[1] > 2 ? 0.55 : 0.42) + clamp(gap[1] - 0.2, 0, 0.8) * 0.34 + leap,
         gap[2] * far * cap,
       ];
       st.lunge = mix(st.lunge, target, follow(0.03, dt));

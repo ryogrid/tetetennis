@@ -330,6 +330,70 @@
       "symbol": "human up-row depth margin from the baseline",
       "kind": "absolute"
     },
+    "volley_speed_mul": {
+      "default": 0.9,
+      "min": 0.6,
+      "max": 1.2,
+      "file": "logic/tuning/tuning.mbt",
+      "symbol": "punch volley pace, share of a flat drive",
+      "kind": "absolute"
+    },
+    "volley_backspin_rpm": {
+      "default": 2000,
+      "min": 500,
+      "max": 3500,
+      "file": "logic/tuning/tuning.mbt",
+      "symbol": "punch volley backspin at clean contact",
+      "kind": "absolute"
+    },
+    "volley_net_margin": {
+      "default": 0.12,
+      "min": 0.05,
+      "max": 0.4,
+      "file": "logic/tuning/tuning.mbt",
+      "symbol": "punch volley clearance over the net",
+      "kind": "absolute"
+    },
+    "volley_low_h": {
+      "default": 0.75,
+      "min": 0.4,
+      "max": 1.0,
+      "file": "logic/tuning/tuning.mbt",
+      "symbol": "height below which a ball off a volley is awkward",
+      "kind": "absolute"
+    },
+    "volley_low_loss": {
+      "default": 0.5,
+      "min": 0,
+      "max": 0.9,
+      "file": "logic/tuning/tuning.mbt",
+      "symbol": "quality lost on a ball off a volley 0.5 m below that height",
+      "kind": "absolute"
+    },
+    "slice_reach_extra": {
+      "default": 0.35,
+      "min": 0,
+      "max": 0.8,
+      "file": "logic/tuning/tuning.mbt",
+      "symbol": "extra human reach for a slice",
+      "kind": "absolute"
+    },
+    "slice_forgive": {
+      "default": 0.5,
+      "min": 0,
+      "max": 0.9,
+      "file": "logic/tuning/tuning.mbt",
+      "symbol": "share of the human quality loss a slice waives",
+      "kind": "absolute"
+    },
+    "smash_reach_extra": {
+      "default": 0.6,
+      "min": 0,
+      "max": 1.0,
+      "file": "logic/tuning/tuning.mbt",
+      "symbol": "extra human reach for a smash",
+      "kind": "absolute"
+    },
     "aim_corner_short_depth": {
       "default": 4.6,
       "min": 3.2,

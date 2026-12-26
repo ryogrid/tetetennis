@@ -6,11 +6,14 @@
 // size, so a glance at the burst says whether the shot was a good one.
 import * as THREE from 'three';
 
-const LIFE = 0.42;        // s
+const LIFE = 0.36;        // s
 const CALM_LIFE = 0.32;   // s, reduced motion: a plain fade, nothing moves
-const BASE_SIZE = 1.15;   // m across at index 0.5
+const BASE_SIZE = 0.95;   // m across at index 0.5
 const SIZE_SPAN = 0.3;    // index 0 -> 85 % of the size, 1 -> 115 %
-const SPARKS = 14;
+const SPARKS = 8;
+// Peak opacity of each part. Kept low: the burst only has to say "hit" and how
+// good it was, the ball and the court stay visible through it.
+const OPACITY = { glow: 0.42, star: 0.45, core: 0.5, ring: 0.3, sparks: 0.45 };
 
 // sRGB colour stops, evenly read as cold -> warm.
 const STOPS = [
@@ -125,7 +128,7 @@ export function createHitEffect(scene) {
       const [r, g, b] = hitColor(index);
       color.setRGB(r / 255, g / 255, b / 255, THREE.SRGBColorSpace);
       for (const p of parts) p.material.color.copy(color);
-      core.material.color.lerp(white, 0.75);
+      core.material.color.lerp(white, 0.45);
       size = hitSize(index);
       group.position.set(x, y, z);
       star.material.rotation = Math.random() * Math.PI;
@@ -154,18 +157,18 @@ export function createHitEffect(scene) {
       const out = calm ? 0.6 : 1 - (1 - f) ** 3; // fast at first, then settling
       const fade = 1 - f * f;
       glow.scale.setScalar(size * (0.7 + 0.5 * out));
-      glow.material.opacity = 0.6 * fade;
+      glow.material.opacity = OPACITY.glow * fade;
       star.scale.setScalar(size * (0.55 + 0.6 * out));
-      star.material.opacity = 0.95 * fade;
+      star.material.opacity = OPACITY.star * fade;
       core.scale.setScalar(size * 0.38 * (calm ? 1 : 1 - 0.7 * f));
-      core.material.opacity = fade;
+      core.material.opacity = OPACITY.core * fade;
       ring.visible = !calm;
       ring.scale.setScalar(size * (0.3 + 1.15 * out));
-      ring.material.opacity = 0.85 * (1 - f);
+      ring.material.opacity = OPACITY.ring * (1 - f);
       sparks.visible = !calm;
       for (let i = 0; i < pos.length; i++) pos[i] = vel[i] * out * 0.3;
       sparkGeo.attributes.position.needsUpdate = true;
-      sparks.material.opacity = fade;
+      sparks.material.opacity = OPACITY.sparks * fade;
     },
     dispose() {
       scene.remove(group);

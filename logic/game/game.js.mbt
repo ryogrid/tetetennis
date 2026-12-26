@@ -215,6 +215,7 @@ struct MatchState {
   mut last_hit_by : @rules.Side?
   mut bounces : Int
   mut serve_net_touched : Bool
+  mut off_volley : Bool // the ball in play was last hit as a volley
   mut ball_stamp : Int
   mut sweet_stamp : Int
   mut has_sweet : Bool
@@ -684,6 +685,7 @@ fn Game::start_match(self : Game) -> Unit {
     last_hit_by: None,
     bounces: 0,
     serve_net_touched: false,
+    off_volley: false,
     ball_stamp: 0,
     sweet_stamp: -1,
     has_sweet: false,
@@ -998,6 +1000,7 @@ fn Game::execute_serve(
   ms.last_hit_by = Some(sv)
   ms.bounces = 0
   ms.serve_net_touched = false
+  ms.off_volley = false
   ms.point_state = Rally
   ms.ball_stamp = ms.ball_stamp + 1
   let speed = @vec.hypot3(res.vx, res.vy, res.vz)
@@ -1072,6 +1075,7 @@ fn Game::start_feed(self : Game, ms : MatchState, p : Practice) -> Unit {
       ms.last_hit_by = Some(@rules.C)
       ms.bounces = 0
       ms.serve_net_touched = false
+      ms.off_volley = false
       ms.point_state = Rally
       ms.ball_stamp = ms.ball_stamp + 1
       let fh = (b.px - cpu.pos_x) * -1.0 >= 0.0 // CPU faces +z
@@ -1102,6 +1106,7 @@ fn Game::attempt_contact(
   power_mul~ : Double = 1.0,
   perfect_eligible~ : Bool = false,
   charge_cc~ : Double = 0.0,
+  can_wait~ : Bool = false,
 ) -> Bool {
   let b = ms.ball
   if !b.active || ms.rally_phase != Live {
@@ -1120,10 +1125,23 @@ fn Game::attempt_contact(
   let e = ent(ms, side)
   let volley = @shots.is_volley(ms.bounces, b.pz, volley_forecourt)
   let reach_mul = if side == @rules.P { human_reach_mul(ms) } else { 1.0 }
+  // The extra reach of a slice or a smash is a last resort: while the ball is
+  // still coming into the ordinary reach, wait for it.
+  if can_wait {
+    let gap = (t : Double) => @shots.reach_gap(
+      e.pos_x, e.pos_z, b.px + b.vx * t, b.py + b.vy * t, b.pz + b.vz * t,
+      e.stats, side, reach_mul~,
+    )
+    let now = gap(0.0)
+    if now > 0.0 && gap(1.0 / 240.0) < now {
+      return false
+    }
+  }
   let res = @shots.compute_stroke(
     e.pos_x, e.pos_z, b.px, b.py, b.pz, b.vx, b.vy, b.vz, e.stats, ty, aim_x,
     aim_depth, side, self.rng, power_mul~, perfect_eligible~,
     charge_cc~, volley~, reach_mul~,
+    off_volley=ms.off_volley && ms.bounces > 0,
   )
   match res {
     None => false // whiff
@@ -1140,6 +1158,7 @@ fn Game::attempt_contact(
       ms.last_hit_by = Some(side)
       ms.bounces = 0
       ms.serve_net_touched = false
+      ms.off_volley = r.volley
       ms.ball_stamp = ms.ball_stamp + 1
       ent(ms, side).stiff_t = stiff_dur
       ms.stats.rally_shots = ms.stats.rally_shots + 1
@@ -1541,7 +1560,8 @@ fn Game::should_safety_hit(self : Game, ms : MatchState) -> Bool {
   let ph = ms.human
   let b = ms.ball
   let d = @vec.hypot2(b.px - ph.pos_x, b.pz - ph.pos_z)
-  if d > ph.reach * human_reach_mul(ms) {
+  let extra = @shots.reach_extra(ph.charge_type, b.py, b.pz, @rules.P)
+  if d > ph.reach * human_reach_mul(ms) + extra {
     return false
   }
   let passed = b.pz > ph.pos_z && b.vz > 0.0
@@ -1794,6 +1814,7 @@ pub fn fixed_update(dt : Double) -> Unit {
     if self.attempt_contact(
         ms, @rules.P, ph.swing_type, aim_x, aim_depth, power_mul~,
         perfect_eligible=(!ph.swing_no_perfect), charge_cc~,
+        can_wait=ph.swing_t + dt < swing_contact_t + swing_window,
       ) {
       ph.contact_done = true
     } else if ph.swing_t >= swing_contact_t + swing_window {

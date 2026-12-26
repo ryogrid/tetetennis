@@ -1088,3 +1088,135 @@ test "serve index: best in the sweet band, low when overpowered" {
   assert_true(serve_index(1.0) < 0.05)
   assert_true(serve_index(0.3) < serve_index(0.6))
 }
+
+///|
+/// One human stroke met at (dx, h, z), then its flight: (depth, bounce apex, in).
+fn flight_of(
+  ty : ShotType,
+  dx : Double,
+  h : Double,
+  z : Double,
+  volley : Bool,
+  seed : Int,
+) -> (Double, Double, Bool)? {
+  match
+    compute_stroke(
+      0.0, z + 0.2, dx, h, z, 0.0, -1.0, 16.0, characters[4].stats, ty, 0.0, 0.0,
+      @rules.P, @rng.Gauss::new(seed), volley~,
+    ) {
+    None => None
+    Some(r) => {
+      let b = @physics.make_ball()
+      b.px = dx
+      b.py = h
+      b.pz = z
+      b.vx = r.vx
+      b.vy = r.vy
+      b.vz = r.vz
+      b.sx = r.sx
+      b.sy = r.sy
+      b.sz = r.sz
+      b.activate()
+      let ev : Array[@physics.Event] = []
+      let mut depth = -1.0
+      let mut apex = 0.0
+      let mut bounces = 0
+      for t = 0.0; t < 6.0 && bounces < 2; t = t + 1.0 / 240.0 {
+        ev.clear()
+        @physics.step_ball(b, 1.0 / 240.0, @physics.surface_hard, ev)
+        if bounces == 1 {
+          apex = @vec.dmax(apex, b.py)
+        }
+        for e in ev {
+          match e {
+            Bounce(_, _, bz, _) => {
+              if bounces == 0 {
+                depth = -bz
+              }
+              bounces = bounces + 1
+            }
+            Net(_) => ()
+          }
+        }
+      }
+      Some((depth, apex, depth > 0.0 && depth <= @physics.court_half_len))
+    }
+  }
+}
+
+///|
+test "a volley has backspin, goes in and stays low after the bounce" {
+  @assist.set_assist_level(Off)
+  let types : Array[ShotType] = [Flat, Topspin, Slice]
+  for ty in types {
+    for h in [0.6, 1.1, 1.5] {
+      for z in [2.5, 5.0] {
+        let r = compute_stroke(
+          0.0, z + 0.2, 0.6, h, z, 0.0, -1.0, 16.0, characters[4].stats, ty, 0.0,
+          0.0, @rules.P, @rng.Gauss::new(3), volley=true,
+        ).unwrap()
+        // travelling to -z, topspin turns about -x and backspin about +x
+        assert_true(r.sx > 0.0)
+        for seed in [1, 2, 3, 4, 5] {
+          let (_, apex, inside) = flight_of(ty, 0.6, h, z, true, seed).unwrap()
+          assert_true(inside)
+          assert_true(apex < 0.9) // it used to come up to 1.3 m or more
+        }
+      }
+    }
+  }
+}
+
+///|
+test "a ball off a volley met low costs contact quality" {
+  @assist.set_assist_level(Off)
+  let q = (h : Double, off : Bool) => {
+    compute_stroke(
+      0.0, -12.0, 0.65, h, -11.8, 0.0, 1.0, -10.0, characters[4].stats, Topspin,
+      0.0, 0.0, @rules.C, @rng.Gauss::new(5), off_volley=off,
+    ).unwrap().q
+  }
+  assert_true(q(0.4, true) < q(0.4, false) - 0.2)
+  assert_true(q(0.8, true) == q(0.8, false))
+}
+
+///|
+test "reach: longer for the human's slice and smash, nothing else" {
+  @assist.set_assist_level(Off)
+  let base = @physics.reach(characters[4].stats.rea) + 0.2
+  let hits = (ty : ShotType, side : @rules.Side, dx : Double, h : Double, z : Double) => {
+    let s = if side == @rules.P { 1.0 } else { -1.0 }
+    compute_stroke(
+      0.0, s * z, dx, h, s * z, 0.0, 0.0, s * 14.0, characters[4].stats, ty, 0.0,
+      0.0, side, @rng.Gauss::new(9),
+    )
+    is Some(_)
+  }
+  let far = base + 0.25
+  assert_true(hits(Slice, @rules.P, far, 0.8, 12.0))
+  assert_true(!hits(Flat, @rules.P, far, 0.8, 12.0))
+  assert_true(!hits(Topspin, @rules.P, far, 0.8, 12.0))
+  assert_true(!hits(Slice, @rules.C, far, 0.8, 12.0))
+  let high = 1.15 + base + 0.5
+  assert_true(hits(Flat, @rules.P, 0.3, high, 3.5))
+  assert_true(!hits(Topspin, @rules.P, 0.3, high, 3.5))
+  assert_true(!hits(Flat, @rules.P, 0.3, high, 12.0)) // no smash from the baseline
+  assert_true(!hits(Flat, @rules.P, 0.3, high + 0.3, 3.5)) // a good lob still passes
+  assert_true(!hits(Flat, @rules.C, 0.3, high, 3.5))
+}
+
+///|
+test "a stretched slice comes back more often than a stretched topspin" {
+  @assist.set_assist_level(Off)
+  let kept = (ty : ShotType) => {
+    let mut n = 0
+    for seed = 1; seed <= 120; seed = seed + 1 {
+      match flight_of(ty, 2.1, 0.8, 12.0, false, seed) {
+        Some((_, _, true)) => n = n + 1
+        _ => ()
+      }
+    }
+    n
+  }
+  assert_true(kept(Slice) > kept(Topspin))
+}

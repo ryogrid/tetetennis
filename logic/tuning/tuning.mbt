@@ -55,6 +55,14 @@ pub(all) struct Tuning {
   mut aim_human_safe_depth : Double
   mut aim_human_corner_deep_margin : Double
   mut aim_human_deep_margin : Double
+  mut volley_speed_mul : Double
+  mut volley_backspin_rpm : Double
+  mut volley_net_margin : Double
+  mut slice_reach_extra : Double
+  mut slice_forgive : Double
+  mut smash_reach_extra : Double
+  mut volley_low_h : Double
+  mut volley_low_loss : Double
   mut aim_short_speed_drop : Double
   mut serve_deep_inset : Double
   mut serve_safe_inset : Double
@@ -144,6 +152,14 @@ fn defaults() -> Tuning {
     aim_human_safe_depth: 8.6, // none/left/right row depth
     aim_human_corner_deep_margin: 2.7, // up-corner depth = half_len - margin
     aim_human_deep_margin: 1.9, // up-row depth = half_len - margin
+    volley_speed_mul: 0.9, // punch volley pace, share of a flat drive
+    volley_backspin_rpm: 2000.0, // punch volley backspin at clean contact (slice: x1.4)
+    volley_net_margin: 0.12, // punch volley clearance over the net (m)
+    slice_reach_extra: 0.35, // added to the human's reach for a slice (m)
+    slice_forgive: 0.5, // share of the human's quality loss a slice waives
+    smash_reach_extra: 0.6, // added to the human's reach, sideways and up, for a smash (m)
+    volley_low_h: 0.75, // a ball off a volley met below this height (m) is awkward
+    volley_low_loss: 0.5, // share of quality lost on it 0.5 m further down (half with assist)
     aim_short_speed_drop: 0.28, // max flat-drive speed cut at the shortest depth
     serve_deep_inset: 0.35, // up-row inset from the service line
     serve_safe_inset: 1.20, // none-row inset
@@ -255,6 +271,14 @@ pub fn reset_params() -> Unit {
   t.aim_human_safe_depth = d.aim_human_safe_depth
   t.aim_human_corner_deep_margin = d.aim_human_corner_deep_margin
   t.aim_human_deep_margin = d.aim_human_deep_margin
+  t.volley_speed_mul = d.volley_speed_mul
+  t.volley_backspin_rpm = d.volley_backspin_rpm
+  t.volley_net_margin = d.volley_net_margin
+  t.slice_reach_extra = d.slice_reach_extra
+  t.slice_forgive = d.slice_forgive
+  t.smash_reach_extra = d.smash_reach_extra
+  t.volley_low_h = d.volley_low_h
+  t.volley_low_loss = d.volley_low_loss
   t.aim_short_speed_drop = d.aim_short_speed_drop
   t.serve_deep_inset = d.serve_deep_inset
   t.serve_safe_inset = d.serve_safe_inset
@@ -330,6 +354,14 @@ pub fn set_param(name : String, v : Double) -> Bool {
     "aim_human_safe_depth" => t.aim_human_safe_depth = v
     "aim_human_corner_deep_margin" => t.aim_human_corner_deep_margin = v
     "aim_human_deep_margin" => t.aim_human_deep_margin = v
+    "volley_speed_mul" => t.volley_speed_mul = v
+    "volley_backspin_rpm" => t.volley_backspin_rpm = v
+    "volley_net_margin" => t.volley_net_margin = v
+    "slice_reach_extra" => t.slice_reach_extra = v
+    "slice_forgive" => t.slice_forgive = v
+    "smash_reach_extra" => t.smash_reach_extra = v
+    "volley_low_h" => t.volley_low_h = v
+    "volley_low_loss" => t.volley_low_loss = v
     "aim_short_speed_drop" => t.aim_short_speed_drop = v
     "serve_deep_inset" => t.serve_deep_inset = v
     "serve_safe_inset" => t.serve_safe_inset = v
@@ -408,6 +440,14 @@ pub fn get_param(name : String) -> Double {
     "aim_human_safe_depth" => t.aim_human_safe_depth
     "aim_human_corner_deep_margin" => t.aim_human_corner_deep_margin
     "aim_human_deep_margin" => t.aim_human_deep_margin
+    "volley_speed_mul" => t.volley_speed_mul
+    "volley_backspin_rpm" => t.volley_backspin_rpm
+    "volley_net_margin" => t.volley_net_margin
+    "slice_reach_extra" => t.slice_reach_extra
+    "slice_forgive" => t.slice_forgive
+    "smash_reach_extra" => t.smash_reach_extra
+    "volley_low_h" => t.volley_low_h
+    "volley_low_loss" => t.volley_low_loss
     "aim_short_speed_drop" => t.aim_short_speed_drop
     "serve_deep_inset" => t.serve_deep_inset
     "serve_safe_inset" => t.serve_safe_inset

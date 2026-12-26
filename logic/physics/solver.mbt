@@ -523,6 +523,7 @@ pub fn solve_shot(
   drive~ : Bool = false,
   long_tol~ : Double? = None,
   spin_max_rad_s~ : Double = 0.0,
+  margin~ : Double? = None,
 ) -> Shot {
   // solve_drive (speed-priority): flat/smash — speed matters, depth varies
   // solve_control (landing-priority): topspin, slice, lob, drop, serves
@@ -532,10 +533,14 @@ pub fn solve_shot(
   let side_sign = if target_z < from_z { 1.0 } else { -1.0 }
 
   // net_margin: how much clearance above net required
-  let net_margin = if is_drive {
-    @tuning.t.net_margin_drive
-  } else {
-    @tuning.t.net_margin_control
+  let net_margin = match margin {
+    Some(m) => m
+    None =>
+      if is_drive {
+        @tuning.t.net_margin_drive
+      } else {
+        @tuning.t.net_margin_control
+      }
   }
 
   // apex for control shots
