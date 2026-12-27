@@ -294,6 +294,37 @@ function soften(base, face) {
   ]);
 }
 
+// Lobs: the racket drops under the ball, meets it with an open face and lifts
+// it with the legs, up to a high finish in front of the body.
+function loft(base, s) { // s: +1 forehand, -1 backhand
+  const at = (p) => base.pose(p);
+  const low = at(0.78);
+  const hit = at(1);
+  const end = at(1.55);
+  const sink = (k, dy) => ({ ...k, pel: [k.pel[0], k.pel[1] - dy, k.pel[2]] });
+  return compile([
+    [-0.55, at(-0.55)], [0, sink(at(0), 0.03)],
+    [0.45, { ...sink(at(0.42), 0.07), rh: [at(0.42).rh[0], 0.74, at(0.42).rh[2]] }],
+    [0.78, {
+      ...sink(low, 0.08), rh: [low.rh[0], 0.68, low.rh[2]], rd: [0.66 * s, -0.5, 0.56],
+      rn: [low.rn[0], 0.28 * s, -0.95 * s],
+    }],
+    [1, { ...hit, rn: [0.08, 0.6 * s, -0.8 * s] }],
+    [1.25, {
+      ...hit, pel: [hit.pel[0], hit.pel[1] + 0.06, hit.pel[2] - 0.02], crot: [hit.crot[0] * 0.5, 0.0, 0.05 * s],
+      rh: [0.17 * s, 1.38, -0.5], rd: [0.62 * s, 0.62, -0.48], rn: [-0.2, 0.62 * s, -0.75 * s],
+    }],
+    [1.6, {
+      ...end, pel: [hit.pel[0], hit.pel[1] + 0.07, hit.pel[2]], prot: [0.3 * s, 0.06, 0], crot: [0.15 * s, -0.04, 0],
+      rh: [0.02 * s, 1.72, -0.4], rd: [0.06 * s, 0.98, 0.1], rn: [-0.35, 0.1 * s, -0.93 * s],
+    }],
+    [2, {
+      ...end, pel: [hit.pel[0], hit.pel[1] + 0.02, hit.pel[2]], prot: [0.32 * s, 0.1, 0], crot: [0.18 * s, 0, 0],
+      rh: [-0.06 * s, 1.6, -0.36], rd: [-0.12 * s, 0.95, 0.24], rn: [-0.4, 0.15 * s, -0.9 * s],
+    }],
+  ]);
+}
+
 // ------------------------------------------------------------------- volleys
 
 // Punch volley: a short shoulder turn, racket head above the wrist, step across
@@ -613,8 +644,8 @@ const bhTopspin = backhand({ drop: 0.1, lift: 0.04 });
 const bhFlat = backhand({ drop: 0.0, lift: -0.06 });
 
 const STROKES = {
-  fh: { topspin: fhTopspin, flat: fhFlat, slice: forehandSlice, drop: soften(fhFlat, 1) },
-  bh: { topspin: bhTopspin, flat: bhFlat, slice: backhandSlice, drop: soften(bhFlat, -1) },
+  fh: { topspin: fhTopspin, flat: fhFlat, slice: forehandSlice, drop: soften(fhFlat, 1), lob: loft(fhFlat, 1) },
+  bh: { topspin: bhTopspin, flat: bhFlat, slice: backhandSlice, drop: soften(bhFlat, -1), lob: loft(bhFlat, -1) },
 };
 
 /** Motion for a swing event as sent by the logic (type, side, 'smash' | 'volley' | ''). */

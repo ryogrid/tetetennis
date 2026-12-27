@@ -31,6 +31,10 @@ pub fn shot_def(t : ShotType) -> (Double, Double, Double) {
   }
 }
 
+// How high the lob goes that any stroke turns into at full stretch (m).
+///|
+let lob_forced_apex : Double = 4.95
+
 // How far past its target a flat drive may land before it gives up pace (m):
 // little on a deep ball, where the baseline is close, more on a short one,
 // which keeps its pace instead of dropping dead on the spot.
@@ -506,6 +510,15 @@ pub fn serve_index(power : Double) -> Double {
 }
 
 ///|
+/// How high (m) a lob that the human chose goes up. Charging asks for more
+/// height, up to `lob_height + lob_height_charge`; `ctrl` (0..1, from the timing
+/// and the hitting point) is how much of what was asked for comes off.
+pub fn lob_apex(ctrl : Double, charge : Double) -> Double {
+  let asked = @tuning.t.lob_height + @tuning.t.lob_height_charge * charge
+  @tuning.t.lob_height_poor + (asked - @tuning.t.lob_height_poor) * ctrl
+}
+
+///|
 pub fn compute_stroke(
   player_x : Double,
   player_z : Double,
@@ -590,11 +603,13 @@ pub fn compute_stroke(
   } else {
     (@tuning.t.aim_corner_margin, @tuning.t.aim_deep_margin, @tuning.t.aim_safe_depth)
   }
+  // the human pressed lob, and is not only fending off a ball at full stretch
+  let chosen_lob = human && shot_type == Lob
   let natural_z = match typ {
     Flat => 7.0
     Topspin => 7.5
     Slice => 6.5
-    Lob => 7.5
+    Lob => if chosen_lob { @tuning.t.lob_depth_poor } else { 7.5 }
     Drop => 2.4 // dies just past the net
   }
   let len_ctrl = @vec.clampd((q - 0.30) / 0.60, 0.0, 1.0)
@@ -652,6 +667,20 @@ pub fn compute_stroke(
   }
   // Topspin/Slice charge enhancements: charge amplifies each shot's identity.
   let cc = @vec.clampd(charge_cc, 0.0, 1.0)
+  // A chosen lob: charge sends it higher and deeper, a poor contact leaves it
+  // low and short, where it is smashed.
+  let mut apex : Double? = None
+  if chosen_lob {
+    let h = lob_apex(len_ctrl, cc)
+    // at full stretch it is at least the lob every other shot turns into
+    apex = Some(if cq.stretched { @vec.dmax(h, lob_forced_apex) } else { h })
+    let cur = @vec.dabs(tz)
+    let deepest = @physics.court_half_len - deep_margin
+    if cell_z >= 0.0 && cur < deepest {
+      tz = z_sign *
+        @vec.dmin(deepest, cur + @tuning.t.lob_depth_charge * cc * len_ctrl)
+    }
+  }
   if cc > 0.0 && !do_volley {
     match typ {
       Topspin => {
@@ -709,7 +738,9 @@ pub fn compute_stroke(
     spin_rpm = spin_rpm * 1.12
   }
   // a volley is a precise block -> much tighter aim
-  let aim_acc = (if perfect { 0.6 } else { 1.0 }) * (if do_volley { 0.4 } else { 1.0 })
+  // and a lob has a little more court to come down in
+  let aim_acc = (if perfect { 0.6 } else { 1.0 }) *
+    (if do_volley { 0.4 } else if chosen_lob { 0.9 } else { 1.0 })
   // error model
   let err_mul = @physics.err_mul_base(stats.ctl) *
     (1.0 + @tuning.t.err_quality_gain * (1.0 - q))
@@ -737,6 +768,8 @@ pub fn compute_stroke(
     yaw_err = (rng.uniform() - 0.5) * 0.5
     speed = speed * 0.55
     spin_rpm = spin_rpm * 0.3
+    // a lob off the frame hardly gets up
+    apex = apex.map(fn(h) { h * 0.6 })
   }
   // Fast-ball jam + counter/redirect: incoming pace above ~26 m/s either jams a
   // weak looping sitter (worst for topspin, best blocked with slice, reduced by
@@ -848,6 +881,7 @@ pub fn compute_stroke(
       (flat_spin_max + flat_spin_charge * cc) * @physics.rpm_to_rads
     },
     margin=if punch { Some(@tuning.t.volley_net_margin) } else { None },
+    apex~,
   )
   let mut out_vx = solved.vx
   let mut out_vz = solved.vz

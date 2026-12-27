@@ -59,6 +59,11 @@ pub(all) struct Tuning {
   mut volley_backspin_rpm : Double
   mut volley_net_margin : Double
   mut walls : Double
+  mut lob_height : Double
+  mut lob_height_charge : Double
+  mut lob_height_poor : Double
+  mut lob_depth_charge : Double
+  mut lob_depth_poor : Double
   mut slice_reach_extra : Double
   mut slice_forgive : Double
   mut smash_reach_extra : Double
@@ -161,6 +166,11 @@ fn defaults() -> Tuning {
     volley_backspin_rpm: 2000.0, // punch volley backspin at clean contact (slice: x1.4)
     volley_net_margin: 0.12, // punch volley clearance over the net (m)
     walls: 1.0, // 0 = no walls, no ball flying on after a fault, no skipping (for comparisons)
+    lob_height: 5.0, // m a clean lob of the human goes up without a charge
+    lob_height_charge: 3.0, // m a full charge adds to it
+    lob_height_poor: 3.2, // m it goes up when it is badly met
+    lob_depth_charge: 1.4, // m a full charge lands it deeper
+    lob_depth_poor: 5.5, // m from the net where a badly met one lands
     slice_reach_extra: 0.35, // added to the human's reach for a slice (m)
     slice_forgive: 0.5, // share of the human's quality loss a slice waives
     smash_reach_extra: 0.6, // added to the human's reach, sideways and up, for a smash (m)
@@ -285,6 +295,11 @@ pub fn reset_params() -> Unit {
   t.volley_backspin_rpm = d.volley_backspin_rpm
   t.volley_net_margin = d.volley_net_margin
   t.walls = d.walls
+  t.lob_height = d.lob_height
+  t.lob_height_charge = d.lob_height_charge
+  t.lob_height_poor = d.lob_height_poor
+  t.lob_depth_charge = d.lob_depth_charge
+  t.lob_depth_poor = d.lob_depth_poor
   t.slice_reach_extra = d.slice_reach_extra
   t.slice_forgive = d.slice_forgive
   t.smash_reach_extra = d.smash_reach_extra
@@ -373,6 +388,11 @@ pub fn set_param(name : String, v : Double) -> Bool {
     "volley_backspin_rpm" => t.volley_backspin_rpm = v
     "volley_net_margin" => t.volley_net_margin = v
     "walls" => t.walls = v
+    "lob_height" => t.lob_height = v
+    "lob_height_charge" => t.lob_height_charge = v
+    "lob_height_poor" => t.lob_height_poor = v
+    "lob_depth_charge" => t.lob_depth_charge = v
+    "lob_depth_poor" => t.lob_depth_poor = v
     "slice_reach_extra" => t.slice_reach_extra = v
     "slice_forgive" => t.slice_forgive = v
     "smash_reach_extra" => t.smash_reach_extra = v
@@ -464,6 +484,11 @@ pub fn get_param(name : String) -> Double {
     "volley_backspin_rpm" => t.volley_backspin_rpm
     "volley_net_margin" => t.volley_net_margin
     "walls" => t.walls
+    "lob_height" => t.lob_height
+    "lob_height_charge" => t.lob_height_charge
+    "lob_height_poor" => t.lob_height_poor
+    "lob_depth_charge" => t.lob_depth_charge
+    "lob_depth_poor" => t.lob_depth_poor
     "slice_reach_extra" => t.slice_reach_extra
     "slice_forgive" => t.slice_forgive
     "smash_reach_extra" => t.smash_reach_extra

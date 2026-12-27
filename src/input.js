@@ -13,7 +13,7 @@ export function createInput(onFirstInput) {
   const axis = { x: 0, z: 0, active: false };
   let first = false;
   let hapticsEnabled = true; // contact-feel rumble/vibrate (immersion 06 §6.7)
-  // Touch shot-type selection (mobile): the on-screen D/F/T/S buttons pick these
+  // Touch shot-type selection (mobile): the on-screen picker's buttons pick these
   // instead of a random choice. Serve and stroke are remembered independently
   // (defaults: stroke=flat, serve=spin/topspin). Session-only; reset on reload.
   let touchStrokeType = 'flat';
@@ -67,12 +67,13 @@ export function createInput(onFirstInput) {
     wasPressed: (code) => pressed.has(code),
     moveX() { return moveVec().x; },
     moveZ() { return moveVec().z; },
-    // "" if none, else 'flat' | 'topspin' | 'slice' | 'drop'
+    // "" if none, else 'flat' | 'topspin' | 'slice' | 'drop' | 'lob'
     shotKey() {
       if (pressed.has('KeyZ')) return 'flat';
       if (pressed.has('KeyX')) return 'topspin';
       if (pressed.has('KeyC')) return 'slice';
       if (pressed.has('KeyV')) return 'drop';
+      if (pressed.has('KeyS')) return 'lob';
       return '';
     },
     // currently-held shot key (hold-to-charge); '' if none
@@ -81,6 +82,7 @@ export function createInput(onFirstInput) {
       if (down.has('KeyX')) return 'topspin';
       if (down.has('KeyC')) return 'slice';
       if (down.has('KeyV')) return 'drop';
+      if (down.has('KeyS')) return 'lob';
       return '';
     },
     // on-screen buttons synthesize the same key codes as the keyboard
@@ -93,7 +95,7 @@ export function createInput(onFirstInput) {
         down.delete(code);
       }
     },
-    // touch-selected shot types (mobile D/F/T/S buttons); read by the logic in
+    // touch-selected shot types (mobile picker); read by the logic in
     // place of the old random pick. Strings match shotKey(): 'flat'|'topspin'|'slice'.
     touchStroke() { return touchStrokeType; },
     touchServe() { return touchServeType; },
@@ -108,7 +110,7 @@ export function createInput(onFirstInput) {
     endFrame() { pressed.clear(); },
     /** Any key or button that means "go on". Escape does too, and still pauses. */
     goOn() {
-      return ['KeyZ', 'KeyX', 'KeyC', 'KeyV', 'Enter', 'Space', 'Escape', 'TouchShot'].some((c) => pressed.has(c));
+      return ['KeyZ', 'KeyX', 'KeyC', 'KeyV', 'KeyS', 'Enter', 'Space', 'Escape', 'TouchShot'].some((c) => pressed.has(c));
     },
     dropShots() { // forget every press but Escape
       for (const c of [...pressed]) if (c !== 'Escape') pressed.delete(c);

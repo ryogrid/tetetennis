@@ -235,7 +235,7 @@ const css = `
   right: 40px; bottom: 40px; width: 124px; height: 124px; font-size: 16px;
   background: rgba(44,64,30,.6);
 }
-/* shot-type picker (mobile): small D/F/T/S chips above the SHOT button. The
+/* shot-type picker (mobile): small chips above the SHOT button. The
    highlighted chip follows the current context — serve while you're serving,
    stroke during a rally. (球種選択) */
 #tb-shottype {
@@ -268,7 +268,7 @@ body.touch-ui #hitquality { display: none; }
 }
 @media (orientation: portrait) {
   body.touch-ui #toast { top: 112px; }
-  #tb-shottype { bottom: 208px; } /* four chips would lie over the stick */
+  #tb-shottype { bottom: 208px; } /* the chips would lie over the stick */
   body.touch-ui #hawkeye { top: 220px; bottom: auto; zoom: .72; }
   body.touch-ui #minimap { top: 160px !important; height: 30vh; }
 }
@@ -567,11 +567,12 @@ export function createUI({ onVirtualKey, onMoveAxis, onSelectShot, settings, onS
   els.hqFill = els.hitquality.querySelector('.hq-fill');
   els.shotbar.innerHTML =
     '<div id="sb-flat">Z Flat</div><div id="sb-topspin">X Topspin</div>' +
-    '<div id="sb-slice">C Slice</div><div id="sb-drop">V Drop</div>';
+    '<div id="sb-slice">C Slice</div><div id="sb-drop">V Drop</div>' +
+    '<div id="sb-lob">S Lob</div>';
   els.controls.innerHTML =
-    'Move: Arrow keys<br>Shots: <b>hold</b> Z/X/C/V to charge, <b>release</b> to hit ' +
-    '(Z flat &middot; X topspin &middot; C slice &middot; V drop)<br>' +
-    'Release in the sweet spot for a Perfect Hit; longer charge = more power<br>' +
+    'Move: Arrow keys<br>Shots: <b>hold</b> Z/X/C/V/S to charge, <b>release</b> to hit ' +
+    '(Z flat &middot; X topspin &middot; C slice &middot; V drop &middot; S lob)<br>' +
+    'Release in the sweet spot for a Perfect Hit; longer charge = more power (a higher, deeper lob)<br>' +
     'Serve: Z/X/C/V to toss, then Z/X/C/V again when the power meter is in the green band<br>' +
     'Aim: hold a direction at the moment you release';
 
@@ -732,12 +733,15 @@ export function createUI({ onVirtualKey, onMoveAxis, onSelectShot, settings, onS
   shotBtn.addEventListener('pointerup', shotUp);
   shotBtn.addEventListener('pointercancel', shotUp);
 
-  // shot-type picker (mobile): D/F/T/S chips just above SHOT. The selection is
+  // shot-type picker (mobile): chips just above SHOT. The selection is
   // remembered separately for serve vs stroke (defaults: stroke=flat,
   // serve=topspin/spin); shotCtx (pushed by the logic via setShotContext)
   // decides which one a tap edits and which chip is highlighted.
   const shotSel = { stroke: 'flat', serve: 'topspin' };
-  let beforeDrop = 'flat';
+  // Shots for the odd moment: used once, then the picker is back at the shot
+  // before. There is no serve of these types.
+  const ONCE = ['lob', 'drop'];
+  let beforeOnce = 'flat';
   let shotCtx = 'stroke';
   const shotTypeBar = div('tb-shottype', els.touchui);
   const shotTypeBtns = {};
@@ -746,19 +750,18 @@ export function createUI({ onVirtualKey, onMoveAxis, onSelectShot, settings, onS
     for (const [type, btn] of Object.entries(shotTypeBtns)) {
       btn.classList.toggle('sel', type === active);
     }
-    shotTypeBtns.drop.classList.toggle('away', shotCtx === 'serve'); // there is no drop serve
+    for (const type of ONCE) shotTypeBtns[type].classList.toggle('away', shotCtx === 'serve');
   }
   function selectShot(ctx, type) {
-    if (type === 'drop' && shotSel[ctx] !== 'drop') beforeDrop = shotSel[ctx];
+    if (ONCE.includes(type) && !ONCE.includes(shotSel[ctx])) beforeOnce = shotSel[ctx];
     shotSel[ctx] = type;
     if (onSelectShot) onSelectShot(ctx, type);
     refreshShotType();
   }
-  // One drop shot at a time: afterwards the picker is back at the shot before it.
   function swung(type) {
-    if (type === 'drop' && shotSel.stroke === 'drop') selectShot('stroke', beforeDrop);
+    if (ONCE.includes(type) && shotSel.stroke === type) selectShot('stroke', beforeOnce);
   }
-  for (const [type, label] of [['drop', 'DROP'], ['flat', 'FLAT'], ['topspin', 'TOP'], ['slice', 'SLICE']]) {
+  for (const [type, label] of [['lob', 'LOB'], ['drop', 'DROP'], ['flat', 'FLAT'], ['topspin', 'TOP'], ['slice', 'SLICE']]) {
     const b = document.createElement('button');
     b.textContent = label;
     b.addEventListener('pointerdown', (e) => {
@@ -1232,6 +1235,7 @@ export function createUI({ onVirtualKey, onMoveAxis, onSelectShot, settings, onS
     topspin: ['sb-topspin'],
     slice: ['sb-slice'],
     drop: ['sb-drop'],
+    lob: ['sb-lob'],
   };
   function setRecommendedShot(type) {
     if (type === recommendedShot) return;

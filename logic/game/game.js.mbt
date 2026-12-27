@@ -336,7 +336,7 @@ fn shot_type_str(t : @shots.ShotType) -> String {
     Flat => "flat"
     Topspin => "topspin"
     Slice => "slice"
-    Lob => "topspin"
+    Lob => "lob"
     Drop => "drop"
   }
 }
@@ -388,6 +388,7 @@ fn str_to_shot(s : String) -> @shots.ShotType? {
     "topspin" => Some(Topspin)
     "slice" => Some(Slice)
     "drop" => Some(Drop)
+    "lob" => Some(Lob)
     _ => None
   }
 }

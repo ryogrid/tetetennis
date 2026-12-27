@@ -523,3 +523,19 @@ Scripted human, 100 matches of 240 s per cell; points won by the CPU are +-1.3-1
   800-1000 points, +-3): easy 21 / 21 / 21 %, normal 64 / 65 / 66 %, hard 75 / 75 / 75 %. When the human
   serves nothing but slices: 24 / 26 / 23, 70 / 67 / 67, 79 / 80 / 78 %.
 - The racket is 0.689 m long; 3108 triangles; the whole scene has 3 % more triangles and 2 more draw calls.
+
+## Lob button
+
+- [x] S on the keyboard, LOB in the touch picker (used once, like DROP)
+- [x] Height and depth follow the charge; a bad contact leaves the lob low and short
+- [x] A lifting motion of its own, forehand and backhand, also for the CPU's lobs
+
+### Review
+
+- 40 lobs from the baseline each, assist on; height (m) / depth past the net (m) / in: clean contact
+  4.4 / 8.4 / 40 without a charge, 5.7 / 9.0 / 38 half charged, 6.9 / 9.7 / 37 fully; at the edge of the
+  reach 3.4 / 6.6 / 33, 3.8 / 6.8 / 33, 4.2 / 6.9 / 33.
+- Scripted human against the serve-and-volleyer (400-700 points, +-4), lob or topspin whenever it is at
+  the net: normal 58 / 42 % of the points won (quick hits), 53 / 49 % (half charged); hard 46 / 31 and 37 / 34 %.
+- Nothing but lobs is no better than nothing but slices: hard 54 / 54 %, against the all-rounder.
+- The CPU decides and hits as before: all goldens unchanged.

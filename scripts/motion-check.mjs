@@ -98,7 +98,7 @@ for (let c = 0; c < CHARACTERS.length; c++) {
   const who = CHARACTERS[c].name;
   // side 1 (CPU) hits at the nominal 0.18 s, side 0 (human) as early as 0.09 s
   for (const [side, tc] of [[1, 0.18], [0, 0.0917]]) {
-    for (const type of ['topspin', 'flat', 'slice', 'drop']) {
+    for (const type of ['topspin', 'flat', 'slice', 'drop', 'lob']) {
       for (const fh of [true, false]) {
         for (const [spot, at] of Object.entries(spots)) {
           const p = [fh ? at[0] : -at[0], at[1], at[2]];
