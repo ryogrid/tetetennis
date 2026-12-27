@@ -23,6 +23,8 @@ const OVER_LOOK_X = 0.4; // fraction of the player's x carried into the look tar
 // Opt-in broadcast ("TV") angle: elevated, centred behind the baseline.
 const BROADCAST_H = 4.8;
 const BROADCAST_BACK = 5.5;
+const KICK_ANGLE = 0.022; // rad; with the settling curve about 1 degree at most
+const KICK_DUR = 0.2; // s
 
 export function createCameraRig(camera, renderHost) {
   const pos = new THREE.Vector3(0, EYE_H, 12.5);
@@ -31,12 +33,16 @@ export function createCameraRig(camera, renderHost) {
   const desiredLook = new THREE.Vector3();
   let serveLookX = 0;
   let _mode = 'rally';
+  let kick = 0; // recoil of the player's own hit: strength 0..1 ...
+  let kickT = 1; // ... and the time since (s)
   let broadcast = false; // immersion 04 §4.2 — off by default (changes depth reading)
 
   return {
     // x of the target service box center; set when players are placed
     setServeLookX(x) { serveLookX = x; },
     getMode() { return _mode; },
+    /** The jolt of a hit, strength 0..1. */
+    kick(strength) { kick = strength; kickT = 0; },
     // Opt-in broadcast camera. WARNING: this trades the eye-level depth-reading
     // the kaizen aids rely on for a more cinematic TV angle.
     setBroadcast(on) { broadcast = !!on; },
@@ -85,6 +91,11 @@ export function createCameraRig(camera, renderHost) {
       look.lerp(desiredLook, kLook);
       camera.position.copy(pos);
       camera.lookAt(look);
+      if (kickT < KICK_DUR) { // up at once, then settling
+        kickT += dt;
+        const u = Math.min(1, kickT / KICK_DUR);
+        camera.rotateX(KICK_ANGLE * kick * Math.sin(Math.PI * Math.sqrt(u)) * (1 - u));
+      }
     },
     snap(mode) {
       this.update(10, mode); // big dt => effectively snap

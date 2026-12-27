@@ -21,6 +21,7 @@ options(
         "frame_update:frameUpdate",
         "get_time_scale:getTimeScale",
         "menu_cmd:menuCmd",
+        "replay_shown:replayShown",
         "set_cpu_mode:setCpuMode",
         "set_match_policy:setMatchPolicy",
         "get_match_stats:getMatchStats",

@@ -168,10 +168,17 @@ export function createPlayerRig({ side, color, reach, serveContactHeight, scene 
     tick(dt, ballState) {
       const ball = ballState && ballState.active ? ballState.pos : null;
       animator.update(dt, this.pos.x, this.pos.z, ball);
+      if (this._sphere) {
+        const s = this._sphere.scale.x;
+        this._sphere.scale.setScalar(s + ((this._sphereWant || 1) - s) * Math.min(1, dt * 14));
+      }
       pushBones();
     },
 
-    setReachZoneColor(hex) {
+    // `extra` (m): how much further the reach goes for a ball that can be smashed;
+    // only the sphere shows it, the circle is for ground strokes.
+    setReachZoneColor(hex, extra = 0) {
+      this._sphereWant = 1 + extra / reach;
       if (this._reachMat) this._reachMat.color.setHex(hex);
       if (this._sphere) for (const o of this._sphere.children) o.material.color.setHex(hex);
     },

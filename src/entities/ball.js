@@ -125,7 +125,7 @@ export function createBallEntity(scene) {
     spin: { x: 0, y: 0, z: 0 },
   };
 
-  // past-position ring buffer for motion trail (last ~1.5 m of flight)
+  // past-position ring buffer for the motion trail
   const hist = [];
 
   const mesh = new THREE.Mesh(
@@ -172,7 +172,7 @@ export function createBallEntity(scene) {
   const _cPost = new THREE.Color(0x39d7ff);
   const _cIdeal = new THREE.Color(0xff8a3d); // ideal (waist-height) hit point
 
-  // past-position motion trail: fading spheres behind the ball (~1.5 m)
+  // past-position motion trail: fading spheres behind the ball
   const PAST_CAP = 64;
   const pastTrail = new THREE.InstancedMesh(
     new THREE.SphereGeometry(0.035, 8, 6),
@@ -260,6 +260,8 @@ export function createBallEntity(scene) {
 
   const _spinAxis = new THREE.Vector3();
   let ringT = 0;
+  let speed = 0; // m/s, from the positions drawn
+  const last = { x: 0, y: 0, z: 0, active: false };
 
   return {
     state,
@@ -326,8 +328,36 @@ export function createBallEntity(scene) {
         mk.mesh.material.opacity = mk.op0;
       }
     },
+    // Felt dust where the ball hit a wall; (nx, nz) points back to the court.
+    wallFx(x, y, z, nx, nz, speed) {
+      dust.material.color.setHex(0xd6dcc0);
+      dust.material.opacity = 0.4;
+      const n = 3 + ((Math.min(speed / 25, 1) * 5) | 0);
+      for (let i = 0; i < n; i++) {
+        const out = 0.3 + Math.random() * 0.9;
+        const side = (Math.random() - 0.5) * 2.2;
+        dustP.push({
+          x: x + nx * 0.06, y, z: z + nz * 0.06,
+          vx: nx * out + nz * side, vy: (Math.random() - 0.35) * 2, vz: nz * out + nx * side,
+          life: 0, max: 0.4 + Math.random() * 0.4, sz: 0.14 + Math.random() * 0.2,
+        });
+      }
+      if (dustP.length > DUST_CAP) dustP.splice(0, dustP.length - DUST_CAP);
+    },
+    // Keeps the far ball at least `px` pixels wide on a small screen.
+    fitTo(camera, viewHeight, px = 3) {
+      const d = camera.position.distanceTo(mesh.position);
+      const wide = (VISUAL_R / (Math.tan((camera.fov * Math.PI) / 360) * d)) * viewHeight;
+      mesh.scale.setScalar(Math.min(3, Math.max(1, px / wide)));
+    },
     // per-frame cosmetic advance: spin tumble + ring/sweet pulse
     tick(dt) {
+      const p = state.pos;
+      if (state.active && last.active && dt > 0) {
+        const v = Math.min(70, Math.hypot(p.x - last.x, p.y - last.y, p.z - last.z) / dt);
+        speed += (v - speed) * Math.min(1, dt * 25);
+      }
+      last.x = p.x; last.y = p.y; last.z = p.z; last.active = state.active;
       // Spin-based rotation: the white seam lines tumble with the spin so
       // the player can read topspin (rolls forward), slice (spins back), etc.
       const s = state.spin;
@@ -344,7 +374,10 @@ export function createBallEntity(scene) {
       if (sweet.visible) {
         sweet.scale.setScalar(1 + 0.07 * Math.sin(ringT * 5));
       }
-      // --- past-position motion trail ---
+      // --- streak behind the ball: as far as it flies in 80 ms, like the blur a
+      // camera records, so that pace can be seen ---
+      const LEN = Math.max(0.9, Math.min(3.4, speed * 0.08));
+      const GAP = LEN / 58;
       if (state.active && hist.length >= 1) {
         const pts = [];
         let dist = 0;
@@ -352,16 +385,16 @@ export function createBallEntity(scene) {
         pts.push({ x: state.pos.x, y: cy, z: state.pos.z });
 
         let px = state.pos.x, py = cy, pz = state.pos.z;
-        for (let i = hist.length - 1; i >= 0 && dist < 1.50 && pts.length < PAST_CAP; i--) {
+        for (let i = hist.length - 1; i >= 0 && dist < LEN && pts.length < PAST_CAP; i--) {
           const h = hist[i];
           const dx = px - h.x, dy = py - h.y, dz = pz - h.z;
           const seg = Math.sqrt(dx * dx + dy * dy + dz * dz);
           if (seg < 0.001) continue;
-          const rem = 1.50 - dist;
+          const rem = LEN - dist;
           if (seg <= rem) {
-            if (seg > 0.04) {
+            if (seg > GAP * 1.6) {
               // interpolate intermediate points for smoothness
-              const steps = Math.min(Math.ceil(seg / 0.025), PAST_CAP - pts.length);
+              const steps = Math.min(Math.ceil(seg / GAP), PAST_CAP - pts.length);
               for (let s = 1; s <= steps && pts.length < PAST_CAP; s++) {
                 const t = s / (steps + 1);
                 pts.push({ x: px - dx * t, y: py - dy * t, z: pz - dz * t });
@@ -370,10 +403,10 @@ export function createBallEntity(scene) {
             pts.push({ x: h.x, y: h.y, z: h.z });
             dist += seg;
           } else {
-            // partial step to hit exactly 1.5 m
+            // partial step to end exactly there
             const t = rem / seg;
-            if (rem > 0.04) {
-              const substeps = Math.min(Math.ceil(rem / 0.025), PAST_CAP - pts.length);
+            if (rem > GAP * 1.6) {
+              const substeps = Math.min(Math.ceil(rem / GAP), PAST_CAP - pts.length);
               for (let s = 1; s <= substeps && pts.length < PAST_CAP; s++) {
                 const tt = (t * s) / substeps;
                 pts.push({ x: px - dx * tt, y: py - dy * tt, z: pz - dz * tt });
@@ -381,7 +414,7 @@ export function createBallEntity(scene) {
             } else {
               pts.push({ x: px - dx * t, y: py - dy * t, z: pz - dz * t });
             }
-            dist = 1.50;
+            dist = LEN;
           }
           px = h.x; py = h.y; pz = h.z;
         }

@@ -2,6 +2,7 @@
 // play further out (rolled streaks, dulled paint where players stand, shoe
 // scuffs and ball marks). Everything is drawn once into two textures.
 import * as THREE from 'three';
+import { WALL } from './walls.js';
 import { strips, seeded } from './geometry.js';
 
 const GRAIN_M = 0.55;         // metres per grain tile
@@ -188,11 +189,13 @@ export function buildSurface(theme, C) {
     group.add(m);
     return m;
   };
-  // the apron leaves the court out, so no pixel is painted twice
+  // the apron leaves the court out, so no pixel is painted twice, and ends under
+  // the walls; past the near one the camera behind the player still sees it
   const cw = C.doublesHalfWidth + 0.2, cl = C.halfLen + 0.2;
+  const aw = WALL.x + 0.1;
   add(strips([
-    [0, -32, 0, -cl, 44], [0, cl, 0, 32, 44],
-    [-(22 + cw) / 2, -cl, -(22 + cw) / 2, cl, 22 - cw], [(22 + cw) / 2, -cl, (22 + cw) / 2, cl, 22 - cw],
+    [0, -WALL.z - 0.1, 0, -cl, aw * 2], [0, cl, 0, WALL.z + 5, aw * 2],
+    [-(aw + cw) / 2, -cl, -(aw + cw) / 2, cl, aw - cw], [(aw + cw) / 2, -cl, (aw + cw) / 2, cl, aw - cw],
   ], 0.005), paintMaterial(theme.apron, grain, wear, 1));
   add(strips([[0, -cl, 0, cl, cw * 2]], 0.005), paintMaterial(theme.court, grain, wear, 1));
 

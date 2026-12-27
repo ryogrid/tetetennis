@@ -6,6 +6,7 @@ import * as THREE from 'three';
 import { buildCrowd } from './court/crowd.js';
 import { buildNet } from './court/net.js';
 import { buildSurface } from './court/surface.js';
+import { buildWalls } from './court/walls.js';
 
 // Court geometry (visual). Mirrors the MoonBit COURT/NET constants.
 const COURT = {
@@ -32,7 +33,9 @@ export function buildCourt(surfaceId) {
 
   const surface = buildSurface(theme, COURT);
   g.add(surface);
-  g.userData.textures = surface.userData.textures;
+  const walls = buildWalls();
+  g.add(walls);
+  g.userData.textures = [...surface.userData.textures, ...walls.userData.textures];
   g.add(buildNet({ halfWidth: COURT.netPostX, hCenter: NET.hCenter, hPost: NET.hPost }));
 
   const crowd = buildCrowd();

@@ -126,6 +126,13 @@ export function createRenderHost(scene, audio = null) {
       crowdDetail = level;
       if (court) court.userData.crowd.setDetail(level);
     },
+    // ball into a wall: which way back to the court follows from where it is
+    wallFx(x, y, z, speed) {
+      if (!ball) return;
+      const end = Math.abs(z) > 18.6;
+      ball.wallFx(x, y, z, end ? 0 : -Math.sign(x), end ? -Math.sign(z) : 0, speed);
+    },
+    fitBall(camera, viewHeight) { if (ball) ball.fitTo(camera, viewHeight); },
     bounceFx(x, z, speed, surface) { if (ball) ball.bounceFx(x, z, speed, surface); },
 
     setPlayer(side, x, z, vx, vz) {
@@ -147,8 +154,8 @@ export function createRenderHost(scene, audio = null) {
       const p = players[side];
       if (p && p.celebrate) p.celebrate(kind);
     },
-    setReachColor(inReach) {
-      if (players[0]) players[0].setReachZoneColor(inReach ? REACH_HOT : REACH_IDLE);
+    setReachColor(inReach, extra) {
+      if (players[0]) players[0].setReachZoneColor(inReach ? REACH_HOT : REACH_IDLE, extra);
     },
     // charge aura on the human rig; frac in [0,1] scales its size/intensity.
     setAura(frac) { if (players[0]) players[0].setAura(frac); },

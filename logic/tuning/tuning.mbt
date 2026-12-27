@@ -58,6 +58,7 @@ pub(all) struct Tuning {
   mut volley_speed_mul : Double
   mut volley_backspin_rpm : Double
   mut volley_net_margin : Double
+  mut walls : Double
   mut slice_reach_extra : Double
   mut slice_forgive : Double
   mut smash_reach_extra : Double
@@ -155,6 +156,7 @@ fn defaults() -> Tuning {
     volley_speed_mul: 0.9, // punch volley pace, share of a flat drive
     volley_backspin_rpm: 2000.0, // punch volley backspin at clean contact (slice: x1.4)
     volley_net_margin: 0.12, // punch volley clearance over the net (m)
+    walls: 1.0, // 0 = no walls, no ball flying on after a fault, no skipping (for comparisons)
     slice_reach_extra: 0.35, // added to the human's reach for a slice (m)
     slice_forgive: 0.5, // share of the human's quality loss a slice waives
     smash_reach_extra: 0.6, // added to the human's reach, sideways and up, for a smash (m)
@@ -274,6 +276,7 @@ pub fn reset_params() -> Unit {
   t.volley_speed_mul = d.volley_speed_mul
   t.volley_backspin_rpm = d.volley_backspin_rpm
   t.volley_net_margin = d.volley_net_margin
+  t.walls = d.walls
   t.slice_reach_extra = d.slice_reach_extra
   t.slice_forgive = d.slice_forgive
   t.smash_reach_extra = d.smash_reach_extra
@@ -357,6 +360,7 @@ pub fn set_param(name : String, v : Double) -> Bool {
     "volley_speed_mul" => t.volley_speed_mul = v
     "volley_backspin_rpm" => t.volley_backspin_rpm = v
     "volley_net_margin" => t.volley_net_margin = v
+    "walls" => t.walls = v
     "slice_reach_extra" => t.slice_reach_extra = v
     "slice_forgive" => t.slice_forgive = v
     "smash_reach_extra" => t.smash_reach_extra = v
@@ -443,6 +447,7 @@ pub fn get_param(name : String) -> Double {
     "volley_speed_mul" => t.volley_speed_mul
     "volley_backspin_rpm" => t.volley_backspin_rpm
     "volley_net_margin" => t.volley_net_margin
+    "walls" => t.walls
     "slice_reach_extra" => t.slice_reach_extra
     "slice_forgive" => t.slice_forgive
     "smash_reach_extra" => t.smash_reach_extra

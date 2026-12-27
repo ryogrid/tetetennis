@@ -752,7 +752,7 @@ fn serve_landing(
             }
             done = true
           }
-          @physics.Net(_) => ()
+          _ => ()
         }
       }
     }
@@ -945,7 +945,7 @@ fn serve_flight_p(
           bx = px
           bz = pz
         }
-        @physics.Net(_) => ()
+        _ => ()
       }
     }
     if bounced {
@@ -1135,7 +1135,7 @@ fn flight_of(
               }
               bounces = bounces + 1
             }
-            Net(_) => ()
+            _ => ()
           }
         }
       }
@@ -1219,4 +1219,43 @@ test "a stretched slice comes back more often than a stretched topspin" {
     n
   }
   assert_true(kept(Slice) > kept(Topspin))
+}
+
+///|
+/// The human's note for a ball at (dx, y, dz) from the player, coming at +z.
+fn note_for(dx : Double, y : Double, dz : Double, vz : Double) -> String {
+  @assist.set_assist_level(Off)
+  let e = characters[4].stats
+  match
+    compute_stroke(
+      0.0, 12.0, dx, y, 12.0 + dz, 0.0, 0.0, vz, e, Topspin, 0.0, 0.0, @rules.P,
+      @rng.Gauss::new(5),
+    ) {
+    Some(s) => s.note
+    None => "none"
+  }
+}
+
+///|
+test "contact note names what cost most, timing along the ball's path" {
+  assert_eq(note_for(0.6, 0.9, 0.0, 15.0), "")
+  assert_eq(note_for(0.5, 0.9, -1.8, 15.0), "EARLY")
+  assert_eq(note_for(0.5, 0.9, 1.8, 15.0), "LATE")
+  assert_eq(note_for(1.95, 0.9, 0.0, 15.0), "STRETCHED")
+  // nearly beside the player, but the path itself is too far out
+  assert_eq(note_for(1.8, 0.9, -0.9, 15.0), "STRETCHED")
+  assert_eq(note_for(0.6, 2.4, 0.0, 15.0), "HIGH")
+  // much faster, and the frame gets it
+  assert_eq(note_for(0.6, 0.9, 0.0, 34.0), "FAST BALL")
+}
+
+///|
+test "miss note: too far, early or late" {
+  let e = characters[4].stats
+  let miss = (dx : Double, dz : Double) => miss_note(
+    0.0, 12.0, dx, 12.0 + dz, 0.0, 15.0, e,
+  )
+  assert_eq(miss(3.2, -1.0), "TOO FAR")
+  assert_eq(miss(0.5, -4.0), "EARLY")
+  assert_eq(miss(0.5, 3.0), "LATE")
 }

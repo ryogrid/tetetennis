@@ -32,5 +32,8 @@ export function makeHost(state) {
     onTension: () => {},
     onPointSituation: () => {},
     onCrowdReact: () => {},
+    onWallHit: () => {},
+    onSwing: () => {},
+    onContact: () => {},
   };
 }

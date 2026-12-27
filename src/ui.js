@@ -170,6 +170,8 @@ const css = `
   position: absolute; top: 14px; left: 0; right: 0; text-align: center;
   font-size: 20px; color: #e8f24b; opacity: 0; transition: opacity .3s;
 }
+#toast .note { display: block; margin-top: 2px; font-size: 15px; font-weight: 700; letter-spacing: 1px; color: #ffb454; }
+#toast .note.good { color: #7dff8a; }
 #shotbar {
   position: absolute; bottom: 14px; left: 14px; display: flex; gap: 8px;
   font-size: 13px;
@@ -221,7 +223,7 @@ const css = `
   right: 40px; bottom: 40px; width: 124px; height: 124px; font-size: 16px;
   background: rgba(44,64,30,.6);
 }
-/* shot-type picker (mobile): small F/T/S chips above the SHOT button. The
+/* shot-type picker (mobile): small D/F/T/S chips above the SHOT button. The
    highlighted chip follows the current context — serve while you're serving,
    stroke during a rally. (球種選択) */
 #tb-shottype {
@@ -235,6 +237,28 @@ const css = `
 }
 #tb-shottype button.sel {
   background: #2f9c6a; color: #fff; border-color: #50e678;
+}
+/* the suggested shot: a dot above the button, since green means "selected" */
+#tb-shottype button { position: relative; }
+#tb-shottype button.hint::before {
+  content: ''; position: absolute; top: -11px; left: 50%; width: 8px; height: 8px; margin-left: -4px;
+  border-radius: 50%; background: #ffd33b; box-shadow: 0 0 6px rgba(0,0,0,.8);
+}
+#tb-shottype button.away { visibility: hidden; }
+/* phone in landscape: thumbs at both bottom corners, so what is only read moves up */
+body.touch-ui #hitquality { display: none; }
+@media (orientation: landscape) {
+  body.touch-ui #hawkeye { left: 280px; top: 14px; bottom: auto; zoom: .72; }
+  body.touch-ui #minimap { top: 10px !important; right: 172px !important; height: 40vh; }
+}
+@media (orientation: landscape) and (max-width: 760px) {
+  body.touch-ui #hawkeye { left: 20px; top: 180px; zoom: .6; }
+}
+@media (orientation: portrait) {
+  body.touch-ui #toast { top: 112px; }
+  #tb-shottype { bottom: 208px; } /* four chips would lie over the stick */
+  body.touch-ui #hawkeye { top: 220px; bottom: auto; zoom: .72; }
+  body.touch-ui #minimap { top: 160px !important; height: 30vh; }
 }
 #tossgauge {
   position: absolute; right: 22%; top: 50%; transform: translateY(-50%);
@@ -603,7 +627,6 @@ export function createUI({ onVirtualKey, onMoveAxis, onSelectShot, settings, onS
     render();
   }
   buildSettingsPanel();
-  maybeShowIntro();
 
   // source-code link (bottom-right, just below the controls box)
   const srcLink = document.createElement('a');
@@ -689,11 +712,12 @@ export function createUI({ onVirtualKey, onMoveAxis, onSelectShot, settings, onS
   shotBtn.addEventListener('pointerup', shotUp);
   shotBtn.addEventListener('pointercancel', shotUp);
 
-  // shot-type picker (mobile): F/T/S chips just above SHOT. The selection is
+  // shot-type picker (mobile): D/F/T/S chips just above SHOT. The selection is
   // remembered separately for serve vs stroke (defaults: stroke=flat,
   // serve=topspin/spin); shotCtx (pushed by the logic via setShotContext)
   // decides which one a tap edits and which chip is highlighted.
   const shotSel = { stroke: 'flat', serve: 'topspin' };
+  let beforeDrop = 'flat';
   let shotCtx = 'stroke';
   const shotTypeBar = div('tb-shottype', els.touchui);
   const shotTypeBtns = {};
@@ -702,15 +726,24 @@ export function createUI({ onVirtualKey, onMoveAxis, onSelectShot, settings, onS
     for (const [type, btn] of Object.entries(shotTypeBtns)) {
       btn.classList.toggle('sel', type === active);
     }
+    shotTypeBtns.drop.classList.toggle('away', shotCtx === 'serve'); // there is no drop serve
   }
-  for (const [type, label] of [['flat', 'FLAT'], ['topspin', 'TOP'], ['slice', 'SLICE']]) {
+  function selectShot(ctx, type) {
+    if (type === 'drop' && shotSel[ctx] !== 'drop') beforeDrop = shotSel[ctx];
+    shotSel[ctx] = type;
+    if (onSelectShot) onSelectShot(ctx, type);
+    refreshShotType();
+  }
+  // One drop shot at a time: afterwards the picker is back at the shot before it.
+  function swung(type) {
+    if (type === 'drop' && shotSel.stroke === 'drop') selectShot('stroke', beforeDrop);
+  }
+  for (const [type, label] of [['drop', 'DROP'], ['flat', 'FLAT'], ['topspin', 'TOP'], ['slice', 'SLICE']]) {
     const b = document.createElement('button');
     b.textContent = label;
     b.addEventListener('pointerdown', (e) => {
       e.preventDefault();
-      shotSel[shotCtx] = type;
-      if (onSelectShot) onSelectShot(shotCtx, type);
-      refreshShotType();
+      selectShot(shotCtx, type);
     });
     shotTypeBtns[type] = b;
     shotTypeBar.appendChild(b);
@@ -743,9 +776,11 @@ export function createUI({ onVirtualKey, onMoveAxis, onSelectShot, settings, onS
   touchVisible = stored !== null
     ? stored === 'on'
     : window.matchMedia('(pointer: coarse)').matches;
+  maybeShowIntro(); // its words depend on the controls in use
 
   function applyTouchVisibility() {
     els.touchui.style.display = hudShown && touchVisible ? 'block' : 'none';
+    document.body.classList.toggle('touch-ui', !!touchVisible);
     els.tcBar.style.display = hudShown ? 'flex' : 'none';
     // keyboard-oriented HUD boxes collide with the touch buttons; swap them
     els.shotbar.style.display = hudShown && !touchVisible ? 'flex' : 'none';
@@ -939,6 +974,9 @@ export function createUI({ onVirtualKey, onMoveAxis, onSelectShot, settings, onS
   function hidePause() {
     els.menu.style.display = 'none';
   }
+  function isPaused() {
+    return els.menu.dataset.screen === 'pause' && els.menu.style.display !== 'none';
+  }
 
   // ---------- hud ----------
 
@@ -1055,7 +1093,11 @@ export function createUI({ onVirtualKey, onMoveAxis, onSelectShot, settings, onS
     try { seen = localStorage.getItem('seenIntro') === '1'; } catch { /* ignore */ }
     if (seen) return;
     els.intro.innerHTML = '<div class="card"><h2>Welcome</h2>'
-      + '<p>Arrow keys to move. Hold Z / X / C / V to charge a shot, release to hit.</p>'
+      + (touchVisible
+        ? '<p>Left thumb: move. Right thumb: hold SHOT to charge, release to hit. Pick the shot above it.</p>'
+        + '<p>Keep the stick pushed when you release: that is where the ball goes.</p>'
+        : '<p>Arrow keys to move. Hold Z / X / C / V to charge a shot, release to hit.</p>'
+        + '<p>Hold an arrow key when you release: that is where the ball goes.</p>')
       + '<p>Tap ⚙ (top-right) for immersion settings, ⤓ CLIP to save a highlight.</p>'
       + '<button id="intro-ok">Got it</button></div>';
     els.intro.style.display = 'flex';
@@ -1117,11 +1159,37 @@ export function createUI({ onVirtualKey, onMoveAxis, onSelectShot, settings, onS
     bannerTimer = setTimeout(() => { els.banner.style.opacity = 0; }, ms);
   }
 
+  let noteEl = null; // what was wrong with the last contact; outlives the next toast
+  let noteUntil = 0;
+
   function toast(text, ms = 1600) {
     els.toast.textContent = text;
+    if (noteEl && performance.now() < noteUntil) els.toast.appendChild(noteEl);
     els.toast.style.opacity = 1;
     if (toastTimer) clearTimeout(toastTimer);
     toastTimer = setTimeout(() => { els.toast.style.opacity = 0; }, ms);
+  }
+
+  // The player's own stroke: name and pace, below it what cost the contact most
+  // (note; '' = nothing) and, where there is no gauge, the quality q (0..100, -1 =
+  // the ball was not met).
+  const pressedEarly = 'WAIT FOR THE BOUNCE';
+  function contact(label, kmh, note, q) {
+    noteEl = null;
+    toast(q < 0 ? label : `${label} · ${Math.round(kmh)} km/h`, 1300);
+    const words = [];
+    if (q >= 0 && touchVisible) words.push(`CONTACT ${q}`);
+    if (note) words.push(note);
+    if (!label) words.push(pressedEarly);
+    if (words.length) {
+      const n = document.createElement('span');
+      n.className = note === '' || note === 'PERFECT' ? 'note good' : 'note';
+      n.textContent = words.join(' · ');
+      els.toast.appendChild(n);
+      noteEl = n;
+      noteUntil = performance.now() + 1300;
+    }
+    if (q >= 0) hitQuality(q);
   }
 
   function flashShot(type) {
@@ -1152,6 +1220,7 @@ export function createUI({ onVirtualKey, onMoveAxis, onSelectShot, settings, onS
         const el = document.getElementById(id);
         if (el) el.classList.toggle('recommend', on);
       }
+      shotTypeBtns[key].classList.toggle('hint', on);
     }
   }
 
@@ -1224,10 +1293,10 @@ export function createUI({ onVirtualKey, onMoveAxis, onSelectShot, settings, onS
     setMenuTapHandler(fn) { menuTapHandler = fn; },
     showTitle,
     showSetup,
-    showPause, hidePause,
+    showPause, hidePause, isPaused,
     showResults, hideMenu,
     showHUD, hideHUD, updateScore, practiceHud,
-    banner, toast, flashShot, serveSpeedToast, serveInfo, setRecommendedShot,
+    banner, toast, contact, swung, flashShot, serveSpeedToast, serveInfo, setRecommendedShot,
     setShotContext,
     gauge, hideGauge,
     hitQuality, hideHitQuality,

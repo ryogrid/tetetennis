@@ -102,8 +102,7 @@ function applyImmSetting(key, val) {
   switch (key) {
     case 'lightMood': lights.setMood(val); break;
     case 'crowd':
-      audio.setAmbientLevel(val === 2 ? 0.07 : val === 1 ? 0.035 : 0);
-      if (val === 0) audio.ambient(false);
+      audio.setCrowdLevel(val / 2);
       break;
     case 'grunts': audio.setGrunts(val); break;
     case 'footsteps': audio.setFootsteps(val); break;
@@ -141,7 +140,8 @@ const minimap = createMinimap();
 const replay = createReplayBuffer();
 const highlights = []; // captured clips ranked by drama, for the end-of-match reel
 let replayState = null;   // {clips,ci,t,wall,speed} while playing back
-let pendingReplay = false; // a notable point just ended → start playback this frame
+let pendingReplay = 0; // s until the point that just ended may be replayed; 0 = none
+const REPLAY_DELAY = 0.8; // first let the ball reach the wall and the crowd react
 const _rTarget = new THREE.Vector3();
 const _rCam = new THREE.Vector3();
 const replayBadge = document.createElement('div');
@@ -152,6 +152,11 @@ replayBadge.style.cssText = 'position:fixed;top:14px;left:50%;transform:translat
 document.body.appendChild(replayBadge);
 
 // --- replay export / share (immersion 07 §7.3) ---
+const CLIP_FRAMES = 190; // ~3.2 s, the last 0.8 s of it after the point
+const REEL_CLIPS = 3;
+const isNotable = (h) => h.isBreak || h.isSet || h.isMatch || h.rallyLen >= 8;
+let tapped = false; // the court was tapped (skips a replay)
+renderer.domElement.addEventListener('pointerdown', () => { tapped = true; });
 let mediaRecorder = null;
 let recordedChunks = [];
 const clipBtn = document.createElement('button');
@@ -204,6 +209,8 @@ const host = {
   },
   // ---- presentation / drama signals (immersion 06 §6.0), fanned out ----
   onPointSituation(kind) {
+    // the next point is being set up: too late for the replay of the last one
+    if (pendingReplay > 0) { pendingReplay = 0; keepHighlight(); }
     ui.pointSituation(kind);
   },
   onTension(v) {
@@ -219,16 +226,22 @@ const host = {
   },
   onPointHighlight(winner, isBreak, isSet, isMatch, rallyLen) {
     lastHighlight = { winner, isBreak, isSet, isMatch, rallyLen };
-    pendingReplay = true; // frame loop decides whether it's worth replaying
-    // capture a clip of notable points for the end-of-match reel
-    if (replaysEnabled) {
-      const notable = isBreak || isSet || isMatch || rallyLen >= 8;
-      if (notable && replay.frames() >= 60) {
-        const rank = (isMatch ? 100 : isSet ? 80 : isBreak ? 50 : 0) + rallyLen;
-        highlights.push({ clip: replay.snapshot(165), rank });
-        if (highlights.length > 16) highlights.shift();
-      }
-    }
+    pendingReplay = REPLAY_DELAY;
+  },
+  // ball into a wall, `speed` m/s straight into it
+  onWallHit(speed, x, y, z) {
+    if (speed < 1) return;
+    audio.sfxWall(speed, x, z);
+    render.wallFx(x, y, z, speed);
+    if (captionsEnabled && Math.abs(z) > 18) ui.caption('(ball hits the back wall)');
+  },
+  onSwing(side, type) {
+    if (side === 0) ui.swung(type);
+  },
+  // the player's own stroke: pace (km/h) and quality (0..100)
+  onContact(kmh, q) {
+    input.haptic(q);
+    if (!reducedMotion) cameraRig.kick(Math.min(1, kmh / 150) * (0.35 + 0.65 * (q / 100)));
   },
 };
 
@@ -249,6 +262,15 @@ window.__lights = lights; // lighting-mood controller (settings UI hooks this)
 let last = performance.now();
 let acc = 0;
 
+// Keep a clip of a notable point for the end-of-match reel.
+function keepHighlight() {
+  if (!replaysEnabled || !lastHighlight || !isNotable(lastHighlight) || replay.frames() < 60) return;
+  const h = lastHighlight;
+  const rank = (h.isMatch ? 100 : h.isSet ? 80 : h.isBreak ? 50 : 0) + h.rallyLen;
+  highlights.push({ clip: replay.snapshot(CLIP_FRAMES), rank });
+  if (highlights.length > 16) highlights.shift();
+}
+
 // Begin playback if the point that just ended was notable. On the match-winning
 // point this plays a multi-clip HIGHLIGHT REEL (top moments by drama); otherwise
 // a single slow-motion replay of the last couple of seconds. Hard caps below
@@ -256,24 +278,23 @@ let acc = 0;
 function maybeStartReplay() {
   if (!replaysEnabled || reducedMotion || !lastHighlight) return; // a11y: no auto cinematics
   const h = lastHighlight;
-  const notable = h.isBreak || h.isSet || h.isMatch || h.rallyLen >= 8;
-  if (!notable) return;
+  if (!isNotable(h)) return;
   if (replay.frames() < 60) return; // not enough footage yet
   let clips;
   let badge = '● REPLAY';
   if (h.isMatch && highlights.length > 1) {
     // end-of-match reel: top moments by rank, oldest→newest for a narrative
-    clips = highlights.slice().sort((a, b) => b.rank - a.rank).slice(0, 5)
+    clips = highlights.slice().sort((a, b) => b.rank - a.rank).slice(0, REEL_CLIPS)
       .map((x) => x.clip).reverse();
     badge = '★ MATCH HIGHLIGHTS';
   } else {
-    clips = [replay.snapshot(165)]; // last ~2.75 s
+    clips = [replay.snapshot(CLIP_FRAMES)];
   }
   if (!clips.length || !clips[0].length) return;
   replayState = { clips, ci: 0, t: 0, wall: 0, speed: 0.5 };
   render.setReplayMode(true);
   render.setHumanTransparent(false);
-  replayBadge.textContent = badge;
+  replayBadge.textContent = `${badge} · tap or press a shot key to skip`;
   replayBadge.style.display = 'block';
 }
 
@@ -282,7 +303,9 @@ function endReplay() {
   replayState = null;
   render.setReplayMode(false);
   replayBadge.style.display = 'none';
+  input.dropShots(); // what was pressed to skip is not a stroke
   if (cb) cb();
+  else logic.replayShown(); // it was the pause after the point
 }
 
 // Record a highlight clip of the canvas during playback and offer it for
@@ -296,10 +319,10 @@ function exportReplay() {
   if (replayState) return; // already playing something back
   let clips;
   if (highlights.length) {
-    clips = highlights.slice().sort((a, b) => b.rank - a.rank).slice(0, 5)
+    clips = highlights.slice().sort((a, b) => b.rank - a.rank).slice(0, REEL_CLIPS)
       .map((x) => x.clip).reverse();
   } else if (replay.frames() >= 60) {
-    clips = [replay.snapshot(165)];
+    clips = [replay.snapshot(CLIP_FRAMES)];
   } else { flashClipMsg('No footage to save yet'); return; }
   recordedChunks = [];
   let mime = 'video/webm;codecs=vp9';
@@ -343,6 +366,9 @@ function finishClip() {
 // renderer and frame it with a cinematic side angle.
 function runReplayFrame(dt) {
   const rs = replayState;
+  if (!rs.onEnd && (input.goOn() || tapped)) { endReplay(); return; } // a recording runs to its end
+  input.endFrame();
+  tapped = false;
   rs.wall += dt;
   rs.t += dt * rs.speed;
   let clip = rs.clips[rs.ci];
@@ -352,7 +378,7 @@ function runReplayFrame(dt) {
     if (rs.ci >= rs.clips.length) { endReplay(); return; }
     clip = rs.clips[rs.ci];
   }
-  if (rs.wall > 18) { endReplay(); return; } // absolute safety cap
+  if (rs.wall > 24) { endReplay(); return; } // absolute safety cap
   const r = clip[fi];
   render.setBall(r.active, r.bx, r.by, r.bz, r.sx, r.sy, r.sz);
   render.setPlayer(0, r.p0x, r.p0z, 0, 0);
@@ -362,6 +388,7 @@ function runReplayFrame(dt) {
   _rCam.set(13, 7, r.bz * 0.4); // elevated broadcast side angle
   camera.position.lerp(_rCam, 0.12);
   camera.lookAt(_rTarget);
+  render.fitBall(camera, window.innerHeight);
   renderScene();
 }
 
@@ -386,12 +413,21 @@ function frame(now) {
   logic.frameUpdate(sdt);
   render.tick(sdt);
   input.endFrame();
-  // record render state for instant replay (skipped while replaying)
-  if (replaysEnabled && render.isActive()) {
-    replay.record(render.getBall(), render.getPlayer(0), render.getPlayer(1));
+  // record render state for instant replay (skipped while replaying or paused)
+  if (replaysEnabled && render.isActive() && !ui.isPaused()) {
+    replay.record(render.getBall(), render.getPlayer(0), render.getPlayer(1), sdt);
   }
   // a notable point just ended → maybe kick off a replay (sim freezes meanwhile)
-  if (pendingReplay) { pendingReplay = false; maybeStartReplay(); }
+  if (pendingReplay > 0 && !ui.isPaused()) {
+    pendingReplay -= dt;
+    if (pendingReplay <= 0) {
+      pendingReplay = 0;
+      tapped = false;
+      keepHighlight();
+      if (render.isActive()) maybeStartReplay();
+    }
+  }
+  render.fitBall(camera, window.innerHeight);
   // behind-player view → dim the human so the incoming ball stays visible
   const behind = render.isActive() && cameraRig.getMode() !== 'overhead';
   render.setHumanTransparent(behind);
@@ -404,3 +440,13 @@ function frame(now) {
   );
 }
 requestAnimationFrame(frame);
+
+// Another app or tab in front: pause the match and be quiet until it is back.
+document.addEventListener('visibilitychange', () => {
+  const away = document.hidden;
+  if (away && render.isActive() && !ui.isPaused()) {
+    input.setVirtualKey('Escape', true);
+    input.setVirtualKey('Escape', false);
+  }
+  audio.setAwake(!away);
+});

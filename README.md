@@ -1,7 +1,8 @@
 # tetetennis
 
 A browser 3D tennis game. One-set match, you vs the CPU, with physically-based
-ball flight (drag + Magnus effect) on a fixed hard court.
+ball flight (drag + Magnus effect) on a fixed hard court, with walls behind the
+players that the ball comes back from.
 
 The game is split into two layers:
 
@@ -78,8 +79,8 @@ with both hands):
     to centre when you let go. Hold a direction while swinging to aim.
   - **Right thumb** — one **SHOT** button (bottom-right): it tosses and serves,
     and hits your strokes during a rally. **Hold** it to charge and **release** to
-    hit; the shot type is chosen **at random** each time, so just focus on timing
-    and position.
+    hit. Pick the shot above it (DROP / FLAT / TOP / SLICE); a dot marks the suggested one,
+    and DROP is used once and then goes back to the shot before.
   - **Top-right**: `🎥` toggles the camera view (same as the **B** key),
     `⌨` / `🎮` toggles the on-screen controls on/off (the choice is
     remembered), `✕` quits to the menu.
@@ -104,6 +105,10 @@ with both hands):
 - **Serve power meter** (during your serve) — a horizontal meter oscillates;
   hit when it is in the green band for a fast, accurate serve. Overpowering it
   serves harder but sprays.
+- **Contact note** — after your stroke the top line shows the shot and its pace, and under it
+  what cost you most: `EARLY`, `LATE`, `STRETCHED`, `HIGH`, `LOW`, `FAST BALL`, `FRAME` or
+  `HELD TOO LONG`. A swing at nothing shows `MISS` with the reason.
+- **Between points** — a shot key, Enter or SHOT goes on to the next point, and skips a replay.
 - **Open-court highlight** — a translucent patch marks the side the CPU has
   vacated; aim there for a winner.
 
@@ -115,7 +120,7 @@ with both hands):
   **pink** and a subtle rising tone plays when the incoming ball enters your
   striking range — a quick cue that it's time to swing.
 - Near the net a **reach sphere** also surrounds your player, in the same colours.
-  A **smash** gets about 0.8 m beyond it, so a ball just over the sphere is still yours.
+  With the flat shot chosen it grows by the extra reach of a **smash** while a ball you can smash is up.
   If it was well above, it was a good lob; otherwise the swing was early or late.
 - Near the net, any stroke that takes the ball **before it bounces** is a volley,
   whichever shot key is held. It carries backspin, flies straight and stays low after

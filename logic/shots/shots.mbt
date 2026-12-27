@@ -253,36 +253,137 @@ pub fn contact_quality(
   }
   // assist (human only) widens the forgiving bands; the CPU is never eased
   let aid = human && @assist.assist_on()
+  let q_dist = distance_factor(d, reach, aid)
+  let q_height = height_factor(h, aid)
+  let q_speed = pace_factor(@vec.hypot3(vx, vy, vz), aid)
+  let q = q_dist * q_height * q_speed
+  { q, whiff: false, d, stretched: d > ideal_hi(aid) && q_dist < 0.35 }
+}
+
+///|
+/// The furthest distance (m) that costs nothing.
+fn ideal_hi(aid : Bool) -> Double {
+  @physics.ideal_contact_r + (if aid { 0.80 } else { 0.50 })
+}
+
+///|
+/// Share of the quality left at horizontal distance `d` from the player.
+fn distance_factor(d : Double, reach : Double, aid : Bool) -> Double {
   // Sweet-zone half-widths doubled around the ideal contact radius (the flat
   // band is twice as forgiving left/right). lo goes slightly negative, so the
   // too-close "jam" branch below no longer fires within reach.
   let lo = @physics.ideal_contact_r - 0.70
-  let hi = @physics.ideal_contact_r + (if aid { 0.80 } else { 0.50 })
-  let q_dist = if d < lo {
+  let hi = ideal_hi(aid)
+  if d < lo {
     (if aid { 0.70 } else { 0.55 }) + (if aid { 0.30 } else { 0.45 }) * (d / lo)
   } else if d <= hi {
     1.0
   } else {
     @vec.clampd(1.0 - (d - hi) / (reach - hi), 0.0, 1.0)
   }
+}
+
+///|
+fn height_factor(h : Double, aid : Bool) -> Double {
   // Height flat band and the penalty ramp both doubled (twice as forgiving
   // up/down); h_cap is the max penalty depth, not a band width, so it is left.
   let h_flat = if aid { 0.90 } else { 0.6 }
   let h_cap = if aid { 0.40 } else { 0.55 }
-  let q_height = 1.0 -
-    @vec.clampd(
-      (@vec.dabs(h - @physics.ideal_contact_h) - h_flat) / 1.8,
-      0.0,
-      h_cap,
-    )
-  let v_in = @vec.hypot3(vx, vy, vz)
-  let q_speed = @vec.clampd(
+  1.0 -
+  @vec.clampd(
+    (@vec.dabs(h - @physics.ideal_contact_h) - h_flat) / 1.8,
+    0.0,
+    h_cap,
+  )
+}
+
+///|
+fn pace_factor(v_in : Double, aid : Bool) -> Double {
+  @vec.clampd(
     1.0 - (v_in - 18.0) / 55.0,
     if aid { 0.80 } else { @tuning.t.q_speed_floor },
     1.0,
   )
-  let q = q_dist * q_height * q_speed
-  { q, whiff: false, d, stretched: d > hi && q_dist < 0.35 }
+}
+
+///|
+/// Offset from the player to the ball, split along the ball's horizontal path
+/// (> 0: the ball is past the player) and across it. A ball that hardly moves
+/// is all across.
+fn path_offset(
+  dx : Double,
+  dz : Double,
+  vx : Double,
+  vz : Double,
+) -> (Double, Double) {
+  let hs = @vec.hypot2(vx, vz)
+  if hs < 2.0 {
+    (0.0, @vec.hypot2(dx, dz))
+  } else {
+    ((dx * vx + dz * vz) / hs, @vec.dabs(dx * vz - dz * vx) / hs)
+  }
+}
+
+///|
+let sound_contact : Double = 0.75 // from this quality on there is nothing to say
+
+///|
+/// What cost a contact of the human most, in a word for the screen; "" = it was
+/// sound. Early and late are told along the ball's path: if the path itself was
+/// too far away, better timing would not have helped. `low` is what a ball
+/// skidding off a volley took (low_ball_factor). Changes nothing about the shot.
+fn contact_note(
+  dx : Double,
+  dz : Double,
+  h : Double,
+  vx : Double,
+  vy : Double,
+  vz : Double,
+  reach : Double,
+  low : Double,
+  aid : Bool,
+) -> String {
+  let q_dist = distance_factor(@vec.hypot2(dx, dz), reach, aid)
+  let q_height = height_factor(h, aid) * low
+  let q_pace = pace_factor(@vec.hypot3(vx, vy, vz), aid)
+  if q_dist * q_height * q_pace >= sound_contact {
+    ""
+  } else if q_dist <= q_height && q_dist <= q_pace {
+    let (along, across) = path_offset(dx, dz, vx, vz)
+    if distance_factor(across, reach, aid) < sound_contact {
+      "STRETCHED"
+    } else if along < 0.0 {
+      "EARLY"
+    } else {
+      "LATE"
+    }
+  } else if q_height <= q_pace {
+    if h > @physics.ideal_contact_h { "HIGH" } else { "LOW" }
+  } else {
+    "FAST BALL"
+  }
+}
+
+///|
+/// Why a swing of the human met nothing.
+pub fn miss_note(
+  player_x : Double,
+  player_z : Double,
+  ball_x : Double,
+  ball_z : Double,
+  vx : Double,
+  vz : Double,
+  stats : Stats,
+  reach_mul~ : Double = 1.0,
+) -> String {
+  let (along, across) = path_offset(ball_x - player_x, ball_z - player_z, vx, vz)
+  if across > @physics.reach(stats.rea) * reach_mul + reach_grace {
+    "TOO FAR"
+  } else if along < 0.0 {
+    "EARLY"
+  } else {
+    "LATE"
+  }
 }
 
 ///|
@@ -375,6 +476,8 @@ pub(all) struct Stroke {
   smash : Bool
   volley : Bool
   shot_type : ShotType
+  stretched : Bool // only just reached
+  note : String // what cost the contact most (contact_note); human only
 }
 
 // Compute a stroke. side P hits toward -z, C toward +z. aim_depth +1 deep / -1
@@ -768,5 +871,27 @@ pub fn compute_stroke(
     smash: is_smash,
     volley: do_volley,
     shot_type: typ,
+    stretched: cq.stretched,
+    note: if !human {
+      ""
+    } else if perfect {
+      // a flat or a slice is forgiven a lot: praise only what was clean
+      if cq.q >= 0.90 { "PERFECT" } else { "" }
+    } else if mishit {
+      "FRAME"
+    } else {
+      contact_note(
+        ball_x - player_x,
+        ball_z - player_z,
+        ball_y,
+        vx,
+        vy,
+        vz,
+        @physics.reach(stats.rea) * reach_mul +
+        reach_extra(shot_type, ball_y, ball_z, side),
+        if off_volley { low_ball_factor(ball_y, aid) } else { 1.0 },
+        aid,
+      )
+    },
   })
 }

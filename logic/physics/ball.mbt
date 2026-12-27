@@ -20,6 +20,8 @@ pub(all) struct Ball {
 pub(all) enum Event {
   Bounce(Double, Double, Double, Double) // px, py, pz, pre-bounce 3D speed
   Net(Bool) // tape (over the cord) vs body
+  Wall(Double, Double, Double, Double) // hit_walls: px, py, pz, speed into the wall
+  Cleared // hit_walls: over a wall, into the stands
 }
 
 ///|
@@ -223,7 +225,7 @@ pub fn predict_landing(b : Ball, surface : Surface, max_t~ : Double = 5.0) -> La
             vy: sim.vy,
             vz: sim.vz,
           })
-        Net(_) => ()
+        _ => ()
       }
     }
   }
@@ -251,7 +253,7 @@ pub fn predict_hit_point(
           if @vec.dsign(ez) == side_z_sign {
             bounced_on_side = true
           }
-        Net(_) => ()
+        _ => ()
       }
     }
     if bounced_on_side &&
@@ -296,7 +298,7 @@ pub fn predict_hit_point_fall(
           if @vec.dsign(ez) == side_z_sign {
             bounces_on_side = bounces_on_side + 1
           }
-        Net(_) => ()
+        _ => ()
       }
     }
     if bounces_on_side >= 2 {
@@ -357,7 +359,7 @@ pub fn sample_hit_points(
             }
             bounces = bounces + 1
           }
-        Net(_) => ()
+        _ => ()
       }
     }
     if bounces >= 2 {
@@ -412,7 +414,7 @@ pub fn predict_trajectory(
               has_bounce = true
             }
           }
-        Net(_) => ()
+        _ => ()
       }
     }
     if bounces >= 2 {

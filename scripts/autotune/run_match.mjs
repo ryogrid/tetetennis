@@ -23,7 +23,8 @@ const BUNDLE = join(
 const SURFACES = { clay: 0, grass: 1, hard: 2 };
 const DIFFICULTIES = { easy: 0, normal: 1, hard: 2 };
 const GAMES = { 2: 0, 4: 1, 6: 2 };
-const MATCH_ROWS = { mode: 0, surface: 1, assist: 2, difficulty: 3, games: 4 };
+// Rows of the setup screen in MATCH mode; must follow Game::setup_rows.
+const MATCH_ROWS = { mode: 0, assist: 1, difficulty: 2, games: 3 };
 
 let logic;
 try {
@@ -82,7 +83,6 @@ function runMatch(m, params, maxSteps) {
   }
   logic.menuCmd('play', 0, 0);
   logic.menuCmd('set', MATCH_ROWS.mode, 0); // MATCH (never rely on the default)
-  logic.menuCmd('set', MATCH_ROWS.surface, SURFACES[m.surface]);
   logic.menuCmd('set', MATCH_ROWS.assist, 0); // Off
   logic.menuCmd('set', MATCH_ROWS.difficulty, DIFFICULTIES[m.difficulty]);
   logic.menuCmd('set', MATCH_ROWS.games, GAMES[m.games]);
