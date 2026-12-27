@@ -44,7 +44,8 @@ manifest icons live in `public/` (the generator script lives on the
 The home screen offers two modes:
 
 - **Match** — a scored singles set against the CPU. Choose the difficulty, the
-  CPU's playing style, set length, and assist level, then start. The style changes what
+  CPU's playing style, set length, assist level and the **hand you play with** (right by
+  default, or left; kept for next time, also in practice), then start. The style changes what
   the CPU decides, not how well it runs or hits:
   - **Baseliner** trades strokes from the baseline and never comes in by choice.
   - **All-Rounder** (default) comes to the net when it sees a chance.
@@ -159,8 +160,9 @@ Ball pace is globally scaled (`pace` in `logic/physics/constants.mbt`, 0.64) to
 80 % of the original speed — rallies leave plenty of time to position.
 
 Serves: **flat** is the cannonball; **kick** clears the net high and dives
-into the box (the safe second serve); **slice** curves visibly toward the
-receiver's right. The CPU serves like a player: mostly flat first
+into the box (the safe second serve); **slice** bends to a right-hander's left (a
+left-hander's right) in the air and breaks further the same way off the bounce, staying
+low. Each has a motion of its own. The CPU serves like a player: mostly flat first
 serves mixed with slice and the odd kick, safer kicks and slices on the second.
 
 ## Court

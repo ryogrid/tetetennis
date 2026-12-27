@@ -504,3 +504,22 @@ Scripted human, 100 matches of 240 s per cell; points won by the CPU are +-1.3-1
 - Coming in on every ball it had time for, the serve-and-volleyer won about 8 points more than the
   others on normal and hard. It now comes in on attacking balls only, which leaves 3-5.
 - The baseliner is at the net in a few points because it ran down a short ball there.
+
+## Serves, playing hand and racket
+
+- [x] Slice serve bends in the air and off the bounce, to the server's left (right for a left-hander)
+- [x] A motion each for the flat, kick and slice serve
+- [x] HAND row on the setup screen: right (default) or left, for matches and practice
+- [x] Racket rebuilt to real measurements, blue frame
+
+### Review
+
+- The slice did not bend at all before: `solve_shot` takes a `y_spin_rad_s` and ignores it, so the side
+  spin asked for never reached the ball. The serve now sets the spin itself. (Rally slices pass the same
+  ignored value; left as it is.)
+- Slice serve at about 123 km/h, 42 serves: 0 degrees of turn before, 13 now; 0.9 m of bend by the bounce;
+  2.4-2.5 m off the first line at the far baseline; none in the net, none out.
+- Points won by the CPU against a scripted human, before / after / after with a left-hander (each about
+  800-1000 points, +-3): easy 21 / 21 / 21 %, normal 64 / 65 / 66 %, hard 75 / 75 / 75 %. When the human
+  serves nothing but slices: 24 / 26 / 23, 70 / 67 / 67, 79 / 80 / 78 %.
+- The racket is 0.689 m long; 3108 triangles; the whole scene has 3 % more triangles and 2 more draw calls.

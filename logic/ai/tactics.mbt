@@ -4,7 +4,8 @@
 //
 // Everything is in the CPU's own view (it plays the -z half, its opponent the
 // +z half). Its opponent is right-handed and faces -z, so a ball to the
-// opponent's right (larger x) meets the forehand.
+// opponent's right (larger x) meets the forehand of a right-hander, and the
+// backhand of a left-hander (Ai::foe_hand).
 
 ///|
 // What separates the levels as players, beyond feet and reactions.
@@ -416,7 +417,7 @@ fn pick_pattern(weak : Double, play : Play, rng : @rng.Gauss) -> Int {
 
 ///|
 // Which way (sign of the target's x) a planned step points.
-// `weak` > 0: it believes the backhand is the weaker wing.
+// `weak` > 0: it believes the wing on the opponent's left is the weaker one.
 fn way_sign(way : Way, m : Mind, look : Look, weak : Double) -> Double {
   match way {
     Cross => -sign_of(look.x)
@@ -475,6 +476,8 @@ fn choose_stroke(ai : Ai, ctx : AiCtx, look : Look, rng : @rng.Gauss) -> StrokeP
   }
   let human_in = ctx.human_z < net_play_z
   let weak = backhand_weakness(m) * sk.adapt
+  // the same by side of the court: > 0 when it is the opponent's left
+  let weak_left = weak * ai.foe_hand
   // carry on with the plan, or start one when there is time to
   if phase == Defend || phase == AtNet || human_in {
     m.pattern = -1
@@ -551,7 +554,7 @@ fn choose_stroke(ai : Ai, ctx : AiCtx, look : Look, rng : @rng.Gauss) -> StrokeP
       }
       // the wing that has been failing
       if cx != 0.0 {
-        u = u + (if tx < ctx.human_x { 0.40 } else { -0.40 }) * weak
+        u = u + (if tx < ctx.human_x { 0.40 } else { -0.40 }) * weak_left
       }
       // length is a virtue, a short ball an invitation unless it is an angle
       if cz > 0.0 {
@@ -602,7 +605,7 @@ fn choose_stroke(ai : Ai, ctx : AiCtx, look : Look, rng : @rng.Gauss) -> StrokeP
           }
           if fits &&
             cx != 0.0 &&
-            tx * way_sign(s.way, m, look, weak) > 0.0 &&
+            tx * way_sign(s.way, m, look, weak_left) > 0.0 &&
             (cz >= 0.0) == s.deep {
             u = u + 0.75
           }
@@ -668,7 +671,7 @@ fn remember(ai : Ai, human_x : Double, cpu_x : Double) -> Unit {
   }
   m.last_type = ai.plan_type
   m.last_x = x
-  m.to_forehand = x >= human_x
+  m.to_forehand = (x - human_x) * ai.foe_hand >= 0.0
   m.back_foot = ai.plan_scramble
   m.left_x = cpu_x
 }
@@ -738,9 +741,11 @@ pub fn choose_serve(ai : Ai, is_second : Bool, deuce : Bool, rng : @rng.Gauss) -
   let mut wide = if is_second { 0.7 } else { 1.0 }
   let mut body = (if is_second { 1.3 } else { 0.55 }) + 0.9 * (1.0 - sk.sense)
   let mut tee = if is_second { 0.7 } else { 0.95 }
-  // wide is the forehand from the deuce side and the backhand from the ad side
+  // wide is a right-hander's forehand from the deuce side and the backhand from
+  // the ad side; a left-hander has it the other way round
   let weak = backhand_weakness(m) * sk.adapt
-  let wide_is_backhand = if deuce { -1.0 } else { 1.0 }
+  let wide_is_forehand = deuce == (ai.foe_hand > 0.0)
+  let wide_is_backhand = if wide_is_forehand { -1.0 } else { 1.0 }
   wide = wide * (1.0 + 0.7 * weak * wide_is_backhand)
   tee = tee * (1.0 - 0.7 * weak * wide_is_backhand)
   // not the same spot all day
@@ -794,8 +799,8 @@ pub fn choose_serve(ai : Ai, is_second : Bool, deuce : Bool, rng : @rng.Gauss) -
   m.left_x = 0.0
   m.back_foot = false
   m.to_forehand = match preset {
-    Wide => deuce
-    T => !deuce
+    Wide => wide_is_forehand
+    T => !wide_is_forehand
     Body => true
   }
   m.struck = 1

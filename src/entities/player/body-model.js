@@ -1,6 +1,6 @@
 // The player's body: sculpted once per set of proportions into a single skinned
-// mesh (skin, hair, kit, shoes and racket share one draw call and use vertex
-// colours). Pure data out; ../player.js wraps it in a THREE.SkinnedMesh.
+// mesh coloured per vertex. The racket (racket.js) is part of it; its paint is
+// drawn on its own, as the only glossy part (`glossFrom`). Pure data out; ../player.js wraps it in a THREE.SkinnedMesh.
 //
 // Bind pose: standing at the origin facing -z, legs straight, arms held 50
 // degrees out from the body with the palms facing in. All bones are flat (no
@@ -8,7 +8,8 @@
 import {
   add, addScaled, clamp, cross, dot, lerp, norm, qFrameYZ, qIdent, scale, smooth, sub,
 } from './vec.js';
-import { RACKET, GRIP_ANGLE } from './metrics.js';
+import { GRIP_ANGLE } from './metrics.js';
+import { buildRacket } from './racket.js';
 import { blend, ellipsoid, limb, smax, smin, surfaceNets } from './sdf-mesh.js';
 
 const SIDED = [
@@ -38,9 +39,6 @@ const PAL = {
   sock: 0xeef0f2,
   shoe: 0xf0f1f3,
   sole: 0x2b2f38,
-  frame: 0x15181d,
-  grip: 0xe6e2d6,
-  strings: 0xf0efdf,
 };
 
 const srgb = (c) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
@@ -700,7 +698,10 @@ export function buildBodyModel(m, shirtHex) {
     mesh.ball(P(sx * 0.0302, -0.0015, -0.0832), 0.0036 * k, () => tint(C.iris, 0.3), { head: 1 }, 8);
   }
 
-  buildRacket(mesh, bind.racket, C, k);
+  const racket = buildRacket();
+  appendPlaced(mesh, racket.matte, bind.racket, 'racket', false);
+  const glossFrom = mesh.index.length; // the racket's paint comes last
+  appendPlaced(mesh, racket.gloss, bind.racket, 'racket', false);
 
   return {
     bones: BONES,
@@ -711,6 +712,7 @@ export function buildBodyModel(m, shirtHex) {
     skinIndex: new Uint16Array(mesh.skinIndex),
     skinWeight: new Float32Array(mesh.skinWeight),
     index: new Uint32Array(mesh.index),
+    glossFrom,
   };
 }
 
@@ -740,63 +742,4 @@ function appendPlaced(mesh, part, bone, name, mirror) {
     if (mirror) mesh.index.push(base + a, base + c, base + b);
     else mesh.index.push(base + a, base + b, base + c);
   }
-}
-
-// Racket in its own frame: +y butt -> tip, face normal along z.
-function buildRacket(mesh, bone, C, k) {
-  const r = new Mesh();
-  const w = { racket: 1 };
-  const Z = [0, 0, 1];
-  const { butt, gripEnd, sweet, headHalfLen: hl, headHalfWidth: hw } = RACKET;
-  void k; // a racket is the same size for every player
-  // butt cap + wrapped grip
-  const grip = [];
-  for (let i = 0; i <= 14; i++) grip.push([0, lerp(butt, gripEnd, i / 14), 0]);
-  r.tube(grip, (i) => (i < 2 ? [0.0185, 0.0205] : [0.0148 + (i % 2) * 0.0007, 0.0168 + (i % 2) * 0.0007]),
-    Z, (i) => (i === 14 ? C.frame : i % 2 ? C.grip : tint(C.grip, 0.82)), w, { sides: 8 });
-  // hoop
-  const hoop = [];
-  const N = 36;
-  for (let i = 0; i < N; i++) {
-    const a = (i / N) * Math.PI * 2 - Math.PI / 2;
-    const sq = 1 + 0.03 * Math.sin(2 * a) ** 2;
-    hoop.push([Math.cos(a) * hw * sq, sweet + Math.sin(a) * hl * sq, 0]);
-  }
-  r.tube(hoop, [0.0062, 0.0115], Z, (i) => {
-    const t = Math.abs(((i / N) * 2) % 1 - 0.5);
-    return t < 0.16 ? C.shirt : i > N * 0.38 && i < N * 0.62 ? C.white : C.frame;
-  }, w, { closed: true, sides: 8 });
-  // throat
-  for (const sx of [1, -1]) {
-    const pts = [];
-    for (let i = 0; i <= 7; i++) {
-      const t = i / 7;
-      pts.push([sx * lerp(0.007, hw * 0.72, t ** 1.35), lerp(gripEnd - 0.008, sweet - hl * 0.74, t), 0]);
-    }
-    r.tube(pts, [0.0075, 0.0112], Z, (i) => (i > 1 && i < 5 ? C.shirt : C.frame), w);
-  }
-  // strings: 16 mains x 19 crosses, a flat ribbon on each face
-  const ribbon = (a, b) => {
-    const side = scale(norm(cross(sub(b, a), Z)), 0.0011);
-    for (const f of [1, -1]) {
-      const n = [0, 0, f];
-      const o = [0, 0, f * 0.0006];
-      const i0 = r.vertex(add(add(a, side), o), n, C.strings, w);
-      const i1 = r.vertex(add(sub(a, side), o), n, C.strings, w);
-      const i2 = r.vertex(add(add(b, side), o), n, C.strings, w);
-      const i3 = r.vertex(add(sub(b, side), o), n, C.strings, w);
-      if (f > 0) r.index.push(i0, i2, i1, i1, i2, i3); else r.index.push(i0, i1, i2, i1, i3, i2);
-    }
-  };
-  for (let i = 0; i < 16; i++) {
-    const x = lerp(-0.92, 0.92, i / 15);
-    const h = Math.sqrt(1 - x * x) * hl;
-    ribbon([x * hw, sweet - h, 0], [x * hw, sweet + h, 0]);
-  }
-  for (let i = 0; i < 19; i++) {
-    const y = lerp(-0.94, 0.94, i / 18);
-    const h = Math.sqrt(1 - y * y) * hw;
-    ribbon([-h, sweet + y * hl, 0], [h, sweet + y * hl, 0]);
-  }
-  appendPlaced(mesh, r, bone, 'racket', false);
 }

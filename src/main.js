@@ -21,6 +21,8 @@ const DT = 1 / 240; // fixed physics step (mirrors the MoonBit DT)
 
 const ASSIST_KEY = 'assistLevel';
 const ASSIST_LEVELS = ['off', 'on'];
+const HAND_KEY = 'playingHand';
+const HANDS = ['right', 'left'];
 
 registerPWA();
 
@@ -198,6 +200,17 @@ const host = {
   saveAssist(level) {
     try {
       if (ASSIST_LEVELS.includes(level)) localStorage.setItem(ASSIST_KEY, level);
+    } catch { /* localStorage unavailable */ }
+  },
+  loadHand() {
+    try {
+      const v = localStorage.getItem(HAND_KEY);
+      return v && HANDS.includes(v) ? v : '';
+    } catch { return ''; }
+  },
+  saveHand(hand) {
+    try {
+      if (HANDS.includes(hand)) localStorage.setItem(HAND_KEY, hand);
     } catch { /* localStorage unavailable */ }
   },
   // reset replay/highlight state when a fresh match starts

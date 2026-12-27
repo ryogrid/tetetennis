@@ -24,7 +24,7 @@ const SURFACES = { clay: 0, grass: 1, hard: 2 };
 const DIFFICULTIES = { easy: 0, normal: 1, hard: 2 };
 const GAMES = { 2: 0, 4: 1, 6: 2 };
 // Rows of the setup screen in MATCH mode; must follow Game::setup_rows.
-const MATCH_ROWS = { mode: 0, assist: 1, difficulty: 2, style: 3, games: 4 };
+const MATCH_ROWS = { mode: 0, assist: 1, hand: 2, difficulty: 3, style: 4, games: 5 };
 const CPU_STYLES = { baseliner: 0, 'all-rounder': 1, 'serve-volley': 2 }; // side C; P is an all-rounder
 
 let logic;

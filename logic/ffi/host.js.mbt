@@ -107,8 +107,14 @@ pub extern "js" fn host_point_highlight(
 // ---------------- match lifecycle ----------------
 
 ///|
-pub extern "js" fn host_start_match(h : Host, surface_id : String, p_idx : Int, c_idx : Int) -> Unit =
-  "(h,s,p,c)=>{h.render.startMatch(s,p,c);h.audio.ambient(true);h.onMatchStart()}"
+pub extern "js" fn host_start_match(
+  h : Host,
+  surface_id : String,
+  p_idx : Int,
+  c_idx : Int,
+  left_handed : Bool, // the human
+) -> Unit =
+  "(h,s,p,c,l)=>{h.render.startMatch(s,p,c,l);h.audio.ambient(true);h.onMatchStart()}"
 
 ///|
 pub extern "js" fn host_teardown_match(h : Host) -> Unit =
@@ -195,8 +201,15 @@ pub extern "js" fn host_start_swing(h : Host, side : Int, ty : String, fh : Bool
   "(h,s,t,fh,m)=>{h.render.startSwing(s,t,fh,m);h.onSwing(s,t)}"
 
 ///|
-pub extern "js" fn host_serve_anim(h : Host, side : Int, on : Bool) -> Unit =
-  "(h,s,on)=>h.render.serveAnim(s,on)"
+// The toss goes up (on) or the server takes the stance (off). `kind` is the serve
+// that is planned: "flat" | "topspin" | "slice".
+pub extern "js" fn host_serve_anim(h : Host, side : Int, on : Bool, kind : String) -> Unit =
+  "(h,s,on,k)=>h.render.serveAnim(s,on,k)"
+
+///|
+// The serve is struck, as this kind; a human may have changed their mind.
+pub extern "js" fn host_serve_struck(h : Host, side : Int, kind : String) -> Unit =
+  "(h,s,k)=>h.render.serveStruck(s,k)"
 
 ///|
 // extra = how much further (m) the reach goes right now, for a smash.
@@ -244,11 +257,12 @@ pub extern "js" fn host_show_setup(
   play : Int,
   games_idx : Int,
   assist : Int,
+  hand : Int,
   feed : Int,
   shot : Int,
   depth : Int,
 ) -> Unit =
-  "(h,p,r,su,d,pl,g,a,f,sh,de)=>h.ui.showSetup(p,r,su,d,pl,g,a,f,sh,de)"
+  "(h,p,r,su,d,pl,g,a,ha,f,sh,de)=>h.ui.showSetup(p,r,su,d,pl,g,a,ha,f,sh,de)"
 
 // Screen 2: pick your player + opponent. `sel` is the focused section
 // (0 = you, 1 = opponent); player/opp are the chosen character indices.
@@ -418,3 +432,13 @@ pub extern "js" fn host_load_assist(h : Host) -> String = "(h)=>h.loadAssist()"
 
 ///|
 pub extern "js" fn host_save_assist(h : Host, level : String) -> Unit = "(h,l)=>h.saveAssist(l)"
+
+// ---------------- playing hand persistence ----------------
+// "right" | "left"; anything else (or a host without it) means the default.
+
+///|
+pub extern "js" fn host_load_hand(h : Host) -> String = "(h)=>h.loadHand?h.loadHand():''"
+
+///|
+pub extern "js" fn host_save_hand(h : Host, hand : String) -> Unit =
+  "(h,v)=>{if(h.saveHand)h.saveHand(v)}"

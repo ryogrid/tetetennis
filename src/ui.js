@@ -27,6 +27,11 @@ const ASSIST_OPTIONS = [
   { id: 'off',  name: 'Off',  desc: 'Classic challenge. No player-side help.' },
   { id: 'on',   name: 'On',   desc: 'Slow-motion approach, easier pace, forgiving contact.' },
 ];
+// Which hand the human plays with (order: right, left).
+const HAND_OPTIONS = [
+  { id: 'right', name: 'Right', desc: 'Forehand on the right. Slice serves bend left.' },
+  { id: 'left', name: 'Left', desc: 'Forehand on the left. Slice serves bend right.' },
+];
 // must match games_options in logic/game/game.js.mbt
 const GAMES_OPTIONS = [
   { name: '2 Games', desc: 'Quick set: first to 2 games (win by 2, tiebreak at 2-2).' },
@@ -451,8 +456,14 @@ body.reduced-motion #scoreboard .sb-pop, body.reduced-motion #scoreboard .sb-fla
   background:rgba(80,230,120,.12); border:1px solid rgba(80,230,120,.5); color:#50e678; font:600 12px sans-serif; letter-spacing:1px; }
 .practice-badge i { width:7px; height:7px; border-radius:50%; background:#50e678; }
 @media (pointer: coarse) { .setup-wrap { flex-direction:column; align-items:center; } .court-preview { padding-top:0; } .sbar, .sbar-head { width:92vw; } }
-/* a phone held sideways is low: START matters more than the picture */
-@media (pointer: coarse) and (orientation: landscape) { .court-preview { display:none; } }
+/* a phone held sideways is low and wide: START matters more than the picture,
+   and the rows go in two columns */
+@media (pointer: coarse) and (orientation: landscape) {
+  .court-preview { display:none; }
+  .setup { display:grid; grid-template-columns:1fr 1fr; width:94vw; max-width:780px; }
+  .srow, .srow.chips { grid-template-columns:88px 1fr; column-gap:8px; }
+  .sval { min-width:120px; }
+}
 /* title screen (option b) */
 .title-screen { position:absolute; inset:0; display:flex; flex-direction:column;
   align-items:center; justify-content:center; gap:16px; overflow:hidden;
@@ -870,27 +881,28 @@ export function createUI({ onVirtualKey, onMoveAxis, onSelectShot, settings, onS
       `</div>`;
   }
 
-  function showSetup(isPractice, row, surface, difficulty, cpuStyle, gamesIdx, assist, feed, shot, depth) {
+  function showSetup(isPractice, row, surface, difficulty, cpuStyle, gamesIdx, assist, hand, feed, shot, depth) {
     els.menu.style.display = 'flex';
     els.menu.dataset.screen = 'setup';
-    // Rows common to both modes come first in the same order (MODE, ASSIST) so
+    // Rows common to both modes come first in the same order (MODE, ASSIST, HAND) so
     // toggling MATCH/PRACTICE doesn't move them; mode-specific rows
     // follow. Indices must match the MoonBit setup_rows() order exactly.
     const rows = [
       // MODE is always chips (binary, reads as a clear toggle on any device)
       optRow('MODE', 0, row, MODE_OPTIONS, isPractice ? 1 : 0, true),
       optRow('ASSIST', 1, row, ASSIST_OPTIONS, assist, isDesktop),
+      optRow('HAND', 2, row, HAND_OPTIONS, hand, isDesktop),
     ];
     if (isPractice) {
-      rows.push(optRow('FEED', 2, row, FEED_OPTIONS, feed, isDesktop));
-      rows.push(optRow('BALL TYPE', 3, row, feed === 1 ? SERVE_SHOTS : STROKE_SHOTS, shot, isDesktop));
+      rows.push(optRow('FEED', 3, row, FEED_OPTIONS, feed, isDesktop));
+      rows.push(optRow('BALL TYPE', 4, row, feed === 1 ? SERVE_SHOTS : STROKE_SHOTS, shot, isDesktop));
       if (feed === 0) {
-        rows.push(optRow('FEED DEPTH', 4, row, DEPTH_OPTIONS, depth, isDesktop));
+        rows.push(optRow('FEED DEPTH', 5, row, DEPTH_OPTIONS, depth, isDesktop));
       }
     } else {
-      rows.push(optRow('DIFFICULTY', 2, row, DIFFICULTIES, difficulty, isDesktop));
-      rows.push(optRow('CPU STYLE', 3, row, CPU_STYLES, cpuStyle, isDesktop));
-      rows.push(optRow('GAMES', 4, row, GAMES_OPTIONS, gamesIdx, isDesktop));
+      rows.push(optRow('DIFFICULTY', 3, row, DIFFICULTIES, difficulty, isDesktop));
+      rows.push(optRow('CPU STYLE', 4, row, CPU_STYLES, cpuStyle, isDesktop));
+      rows.push(optRow('GAMES', 5, row, GAMES_OPTIONS, gamesIdx, isDesktop));
     }
     const nav = isDesktop
       ? '&uarr;/&darr; row &middot; &larr;/&rarr; or click an option &middot; Enter &rarr; start'
