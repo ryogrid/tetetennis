@@ -1348,7 +1348,7 @@ fn slice_serve_path(
 ///|
 test "a slice serve bends to a right-hander's left, before and after the bounce" {
   for side in [@rules.P, @rules.C] {
-    for court_side in [Deuce, Ad] {
+    for court_side in ([Deuce, Ad] : Array[CourtSide]) {
       for aim in [-1.0, 0.0, 1.0] {
         let (bend, turn, off, good, clean, height) = slice_serve_path(
           side, court_side, aim, 1.0,
@@ -1367,7 +1367,7 @@ test "a slice serve bends to a right-hander's left, before and after the bounce"
 
 ///|
 test "a left-hander's slice serve is the mirror image" {
-  for court_side in [Deuce, Ad] {
+  for court_side in ([Deuce, Ad] : Array[CourtSide]) {
     for aim in [-1.0, 0.0, 1.0] {
       let (bend, turn, off, good, clean, _) = slice_serve_path(
         @rules.P, court_side, aim, -1.0,
