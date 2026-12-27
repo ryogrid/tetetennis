@@ -125,7 +125,12 @@ for (let c = 0; c < CHARACTERS.length; c++) {
     }
   }
   // serve: struck at the ideal height, and late by a human
-  for (const [name, late] of [['serve', 0], ['serve late', 0.1]]) {
+  // `promised` is the serve the toss went up for, when the player hits another
+  const serves = ['flat', 'topspin', 'slice'];
+  for (const [name, late, kind, promised] of [
+    ...serves.flatMap((s) => [[`serve ${s}`, 0, s, s], [`serve ${s} late`, 0.1, s, s]]),
+    ...serves.flatMap((s) => serves.filter((o) => o !== s).map((o) => [`serve ${o} to ${s}`, 0.05, s, o])),
+  ]) {
     const r = rig(c, late ? 0 : 1);
     const tc = r.a.serveContactT + late;
     const v0 = Math.sqrt(2 * G * (r.contactH - 1.7 + 0.18));
@@ -136,7 +141,8 @@ for (let c = 0; c < CHARACTERS.length; c++) {
       ball: (t) => (t < 0 ? null : t <= tc ? [0.15, y(t), -0.3] : [0.15, y(tc) - 4 * (t - tc), -0.3 - 45 * (t - tc)]),
       event: (t, a) => {
         if (step === 0) { step = 1; a.update(DT, 0, 0, null); a.awaitServe(); }
-        if (step === 1 && t >= 0) { step = 2; a.startServe(); }
+        if (step === 1 && t >= 0) { step = 2; a.startServe(promised); }
+        if (step === 2 && t >= tc) { step = 3; a.serveAs(kind); }
       },
     });
   }

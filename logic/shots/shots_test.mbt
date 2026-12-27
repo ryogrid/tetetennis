@@ -1259,3 +1259,123 @@ test "miss note: too far, early or late" {
   assert_eq(miss(0.5, -4.0), "EARLY")
   assert_eq(miss(0.5, 3.0), "LATE")
 }
+
+// ---------------------------------------------------------------- slice serve
+
+// Flies a slice serve for a right- or left-hander and reports, seen from behind
+// the server with left positive: how far (m) it has bent off the line it left on
+// by the bounce, how far (deg) the bounce turns it, and how far (m) off that line
+// it is at the far baseline; then how often it lands in, clears the net clean,
+// and how high it is at the baseline.
+///|
+fn slice_serve_path(
+  side : @rules.Side,
+  court_side : CourtSide,
+  aim_x : Double,
+  hand : Double,
+) -> (Double, Double, Double, Int, Int, Double) {
+  @assist.set_assist_level(Off)
+  let stats : Stats = { pow: 74, spn: 72, slc: 70, srv: 74, spd: 74, ctl: 74, rea: 70, net: 45 }
+  let sign = if side == @rules.P { 1.0 } else { -1.0 }
+  let from_x = serve_stance_x(side, court_side) + 0.15 * sign * hand
+  let from_z = 11.98 * sign
+  let n = 20
+  let mut bend = 0.0
+  let mut turn = 0.0
+  let mut off = 0.0
+  let mut good = 0
+  let mut clean = 0
+  let mut height = 0.0
+  for seed = 1; seed <= n; seed = seed + 1 {
+    let s = compute_serve(
+      stats, ServeSlice, from_x, 2.95, from_z, side, court_side, aim_x, 0.0, 0.8,
+      @rng.Gauss::new(seed),
+      hand~,
+    )
+    let v = @vec.hypot2(s.vx, s.vz)
+    // left of the line of launch: up x forward
+    let (lx, lz) = (s.vz / v, -s.vx / v)
+    let left = fn(x : Double, z : Double) { (x - from_x) * lx + (z - from_z) * lz }
+    let b = @physics.make_ball()
+    b.px = from_x
+    b.py = 2.95
+    b.pz = from_z
+    b.vx = s.vx
+    b.vy = s.vy
+    b.vz = s.vz
+    b.sx = s.sx
+    b.sy = s.sy
+    b.sz = s.sz
+    b.activate()
+    let ev : Array[@physics.Event] = []
+    let mut bounced = false
+    let mut touched = false
+    for t = 0.0; t < 3.0; t = t + 1.0 / 240.0 {
+      let (vx, vz) = (b.vx, b.vz)
+      ev.clear()
+      @physics.step_ball(b, 1.0 / 240.0, @physics.surface_hard, ev)
+      for e in ev {
+        match e {
+          @physics.Bounce(px, _, pz, _) =>
+            if !bounced {
+              bounced = true
+              bend = bend + left(px, pz)
+              let cross = (b.vx * lx + b.vz * lz) / @vec.hypot2(b.vx, b.vz) -
+                (vx * lx + vz * lz) / @vec.hypot2(vx, vz)
+              turn = turn + cross * 57.3
+              if is_serve_box_in(px, pz, side, court_side) {
+                good = good + 1
+              }
+            }
+          @physics.Net(_) => touched = true
+          _ => ()
+        }
+      }
+      if @vec.dabs(b.pz) > 11.885 && b.pz * sign < 0.0 {
+        break
+      }
+    }
+    off = off + left(b.px, b.pz)
+    height = height + b.py
+    if !touched {
+      clean = clean + 1
+    }
+  }
+  let k = n.to_double()
+  (bend / k, turn / k, off / k, good, clean, height / k)
+}
+
+///|
+test "a slice serve bends to a right-hander's left, before and after the bounce" {
+  for side in [@rules.P, @rules.C] {
+    for court_side in ([Deuce, Ad] : Array[CourtSide]) {
+      for aim in [-1.0, 0.0, 1.0] {
+        let (bend, turn, off, good, clean, height) = slice_serve_path(
+          side, court_side, aim, 1.0,
+        )
+        assert_true(bend > 0.6 && bend < 1.3)
+        assert_true(turn > 3.0 && turn < 7.0)
+        assert_true(off > 2.0)
+        // bending it costs no accuracy, and it stays low
+        assert_true(good >= 18)
+        assert_true(clean >= 18)
+        assert_true(height < 1.8)
+      }
+    }
+  }
+}
+
+///|
+test "a left-hander's slice serve is the mirror image" {
+  for court_side in ([Deuce, Ad] : Array[CourtSide]) {
+    for aim in [-1.0, 0.0, 1.0] {
+      let (bend, turn, off, good, clean, _) = slice_serve_path(
+        @rules.P, court_side, aim, -1.0,
+      )
+      assert_true(bend < -0.6 && bend > -1.3)
+      assert_true(turn < -3.0 && turn > -7.0)
+      assert_true(off < -2.0)
+      assert_true(good >= 18 && clean >= 18)
+    }
+  }
+}

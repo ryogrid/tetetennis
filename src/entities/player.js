@@ -37,6 +37,8 @@ function buildBody(metrics, color) {
   geo.setAttribute('skinIndex', new THREE.BufferAttribute(model.skinIndex, 4));
   geo.setAttribute('skinWeight', new THREE.BufferAttribute(model.skinWeight, 4));
   geo.setIndex(new THREE.BufferAttribute(model.index, 1));
+  geo.addGroup(0, model.glossFrom, 0);
+  geo.addGroup(model.glossFrom, model.index.length - model.glossFrom, 1);
 
   const bones = BONES.map((name) => {
     const b = new THREE.Bone();
@@ -49,12 +51,16 @@ function buildBody(metrics, color) {
   const inverses = bones.map((b) => b.matrix.clone().invert());
   const skeleton = new THREE.Skeleton(bones, inverses);
 
-  const material = new THREE.MeshLambertMaterial({ vertexColors: true });
-  const mesh = new THREE.SkinnedMesh(geo, material);
+  // everything is matt but the paint of the racket
+  const materials = [
+    new THREE.MeshLambertMaterial({ vertexColors: true }),
+    new THREE.MeshPhongMaterial({ vertexColors: true, specular: 0x9fb4cc, shininess: 60 }),
+  ];
+  const mesh = new THREE.SkinnedMesh(geo, materials);
   mesh.castShadow = true;
   mesh.frustumCulled = false; // the bind-pose bounds say nothing about a lunge
   mesh.bind(skeleton, new THREE.Matrix4());
-  return { mesh, bones, skeleton, material, geo };
+  return { mesh, bones, skeleton, materials, geo };
 }
 
 // Translucent reach sphere with a few guide lines, centred on the player.
@@ -95,11 +101,15 @@ function buildReachSphere(reach) {
 
 // side: 0 = human (+z, faces -z), 1 = cpu (-z, rotated PI).
 // reach: horizontal reach radius for the on-court reach circle.
-export function createPlayerRig({ side, color, reach, serveContactHeight, scene }) {
+// leftHanded: the whole player is the mirror image of the right-handed one, so
+// the animator never needs to know: it is told of a mirrored court.
+export function createPlayerRig({ side, color, reach, serveContactHeight, scene, leftHanded = false }) {
   const metrics = deriveBodyMetrics(reach, serveContactHeight);
   const isHuman = side === 0;
   const root = new THREE.Group();
   if (!isHuman) root.rotation.y = Math.PI;
+  const mirror = leftHanded ? -1 : 1;
+  root.scale.x = mirror;
   scene.add(root);
 
   const body = buildBody(metrics, color);
@@ -154,7 +164,9 @@ export function createPlayerRig({ side, color, reach, serveContactHeight, scene 
 
     startSwing(type, fh, motion) { animator.startSwing(type, fh, motion || ''); },
     // on = the toss goes up; off = the server takes the serve stance
-    serveAnim(on) { if (on) animator.startServe(); else animator.awaitServe(); },
+    serveAnim(on, kind) { if (on) animator.startServe(kind); else animator.awaitServe(); },
+    // the serve is hit, as 'flat' | 'topspin' | 'slice'
+    serveStruck(kind) { animator.serveAs(kind); },
     // hop as the opponent strikes, the universal "ready" move in tennis
     splitStep() { animator.splitStep(); },
     // between points: 'big' = both arms up, else a small fist pump
@@ -167,7 +179,8 @@ export function createPlayerRig({ side, color, reach, serveContactHeight, scene 
     // player prepare for, watch and actually meet the real ball.
     tick(dt, ballState) {
       const ball = ballState && ballState.active ? ballState.pos : null;
-      animator.update(dt, this.pos.x, this.pos.z, ball);
+      const seen = ball && mirror < 0 ? { x: -ball.x, y: ball.y, z: ball.z } : ball;
+      animator.update(dt, this.pos.x * mirror, this.pos.z, seen);
       if (this._sphere) {
         const s = this._sphere.scale.x;
         this._sphere.scale.setScalar(s + ((this._sphereWant || 1) - s) * Math.min(1, dt * 14));
@@ -204,10 +217,11 @@ export function createPlayerRig({ side, color, reach, serveContactHeight, scene 
     setTransparent(on) {
       if (this._transparent === on) return;
       this._transparent = on;
-      const mat = body.material;
-      mat.transparent = on;
-      mat.opacity = on ? GHOST_OPACITY : 1;
-      mat.needsUpdate = true; // blending state is cached on first render
+      for (const mat of body.materials) {
+        mat.transparent = on;
+        mat.opacity = on ? GHOST_OPACITY : 1;
+        mat.needsUpdate = true; // blending state is cached on first render
+      }
       if (depthMesh) depthMesh.visible = on;
     },
 
@@ -215,12 +229,12 @@ export function createPlayerRig({ side, color, reach, serveContactHeight, scene 
       scene.remove(root);
       root.traverse((o) => {
         if (o.geometry) o.geometry.dispose();
-        if (o.material) o.material.dispose();
+        for (const mat of [o.material].flat()) if (mat) mat.dispose();
       });
       body.skeleton.dispose();
     },
   };
-  animator.update(1e-3, p.pos.x, p.pos.z, null);
+  animator.update(1e-3, p.pos.x * mirror, p.pos.z, null);
   pushBones();
 
   // Reach zone — filled ground circle showing the horizontal reach area.

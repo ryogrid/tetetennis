@@ -383,8 +383,10 @@ const OVERHEAD_TAIL = [
   }],
 ];
 
-// Serve: phase 0 is the toss leaving the hand, 1 the hit at full stretch.
-export const SERVE = compile([
+// Serve: phase 0 is the toss leaving the hand, 1 the hit at full stretch. The
+// flat serve: up and straight through the back of the ball, the palm turning out
+// right after it, down past the left hip.
+const FLAT_SERVE = [
   [-0.6, {
     pel: [0.03, -0.03, 0.12], prot: [-1.12, 0.06, 0], crot: [-0.1, 0.16, 0],
     rh: [0.17, 1.02, -0.2], rd: [-0.4, 0.3, -0.86], rn: [-0.9, 0.0, 0.42], re: [0.5, -0.6, 0.6],
@@ -443,7 +445,121 @@ export const SERVE = compile([
     lh: [-0.4, 1.12, -0.16], le: [-0.75, -0.5, 0.3], grip: 0, at: THROAT, lr: 0,
     fl: [-0.14, -0.46, 0], fr: [0.26, -0.12, -0.3],
   }],
-].sort((a, b) => a[0] - b[0]), { releaseHeight: 1.7 });
+];
+
+/** The keys of `base` with some channels of some keys replaced or added. */
+function vary(base, changes) {
+  const keys = base.map(([p, k]) => [p, { ...k, ...changes[p] }]);
+  for (const p of Object.keys(changes)) {
+    if (!base.some((e) => e[0] === +p)) keys.push([+p, changes[p]]);
+  }
+  return keys;
+}
+
+// Spin (kick) serve: the hips go forward under a ball that is over the head,
+// the back arches and the knees load more, the racket falls low behind the back
+// and brushes up the ball from left to right with the chest still sideways. It
+// leaves to the right and comes down on that side before crossing the body.
+const KICK_SERVE = vary(FLAT_SERVE, {
+  0.32: {
+    pel: [0.08, -0.13, -0.03], prot: [-1.34, -0.08, 0.08], crot: [-0.28, -0.16, 0.18],
+    lh: [0.06, 2.02, -0.2],
+  },
+  0.6: {
+    pel: [0.13, -0.27, -0.13], prot: [-1.38, -0.16, 0.12], crot: [-0.36, -0.34, 0.3],
+    rh: [0.44, 1.38, 0.38], rd: [-0.2, 0.92, -0.1], lh: [0.06, 1.98, -0.16],
+    fr: [0.1, 0.2, -1.5],
+  },
+  0.8: {
+    pel: [0.14, -0.17, -0.19], prot: [-1.18, -0.12, 0.06], crot: [-0.36, -0.28, 0.2],
+    rh: [0.38, 1.52, 0.22], rd: [-0.12, -0.84, 0.52], lh: [0.02, 1.78, -0.36],
+  },
+  0.91: {
+    pel: [0.15, -0.03, -0.23], prot: [-0.94, -0.04, 0.0], crot: [-0.28, -0.16, -0.02],
+    rh: [0.32, 1.78, 0.08], rd: [-0.26, -0.72, 0.64], rn: [-0.94, 0.02, -0.34],
+    lh: [-0.08, 1.42, -0.42],
+  },
+  0.965: {
+    pel: [0.15, 0.06, -0.25], prot: [-0.76, 0.02, -0.04], crot: [-0.18, -0.06, -0.2],
+    rh: [0.24, 2.2, -0.08], rd: [-0.42, 0.42, 0.8], rn: [-0.62, 0.3, -0.72],
+    lh: [-0.12, 1.26, -0.4],
+  },
+  1: {
+    pel: [0.15, 0.11, -0.27], prot: [-0.62, 0.06, -0.06], crot: [-0.1, 0.0, -0.28],
+    rh: [0.3, 2.46, -0.26], rd: [-0.36, 0.93, -0.04], rn: [0.08, 0.05, -0.99],
+    lh: [-0.12, 1.18, -0.38],
+  },
+  1.1: {
+    pel: [0.14, 0.05, -0.3], prot: [-0.4, 0.14, -0.04], crot: [0.02, 0.1, -0.22],
+    rh: [0.5, 2.24, -0.46], rd: [0.62, 0.7, -0.36], rn: [0.42, 0.08, -0.9], re: [0.8, 0.1, 0.4],
+    lh: [-0.14, 1.12, -0.38],
+  },
+  1.32: {
+    pel: [0.1, -0.05, -0.33], prot: [0.02, 0.28, 0], crot: [0.16, 0.2, -0.04],
+    rh: [0.56, 1.52, -0.66], rd: [0.66, -0.4, -0.64], rn: [0.72, 0.12, 0.68], re: [0.85, 0.1, 0.3],
+    lh: [-0.26, 1.08, -0.38],
+  },
+  1.65: {
+    pel: [0.06, -0.14, -0.35], prot: [0.3, 0.32, 0], crot: [0.24, 0.24, 0],
+    rh: [0.12, 0.96, -0.68], rd: [-0.36, -0.86, -0.36], rn: [0.86, -0.46, 0.2], re: [0.8, -0.2, 0.2],
+    lh: [-0.36, 1.1, -0.2],
+  },
+});
+
+// Slice serve: an upright, easier load, then the racket comes round the outside
+// of a ball that is out to the right, edge first like a chop: the palm does not
+// turn out, and the arm goes on across the body, low past the left hip.
+const SLICE_SERVE = vary(FLAT_SERVE, {
+  0.32: {
+    pel: [0.0, -0.09, 0.02], prot: [-1.2, -0.02, 0.03], crot: [-0.24, -0.05, 0.08],
+    lh: [0.18, 1.98, -0.32],
+  },
+  0.6: {
+    pel: [-0.03, -0.15, -0.01], prot: [-1.16, -0.05, 0.03], crot: [-0.32, -0.08, 0.14],
+    rh: [0.36, 1.54, 0.32], lh: [0.2, 2.0, -0.32],
+  },
+  0.8: {
+    pel: [-0.05, -0.1, -0.05], prot: [-0.86, -0.02, 0.0], crot: [-0.36, -0.06, 0.06],
+    rh: [0.32, 1.64, 0.2], rd: [0.12, -0.7, 0.7], lh: [0.06, 1.7, -0.42],
+  },
+  0.91: {
+    pel: [-0.07, 0.0, -0.08], prot: [-0.5, 0.04, -0.05], crot: [-0.22, 0.02, -0.14],
+    rh: [0.38, 1.88, 0.12], rd: [0.3, -0.62, 0.72], rn: [-0.94, -0.2, 0.2],
+  },
+  0.965: {
+    pel: [-0.08, 0.06, -0.1], prot: [-0.26, 0.1, -0.09], crot: [-0.06, 0.06, -0.32],
+    rh: [0.34, 2.2, 0.0], rd: [0.46, 0.36, 0.81], rn: [-0.87, 0.2, -0.45],
+  },
+  1: {
+    pel: [-0.09, 0.09, -0.12], prot: [-0.08, 0.16, -0.1], crot: [0.06, 0.1, -0.42],
+    rh: [0.05, 2.46, -0.2], rd: [0.3, 0.94, -0.16], rn: [-0.55, 0.05, -0.83],
+  },
+  1.1: {
+    pel: [-0.08, 0.03, -0.17], prot: [0.2, 0.24, -0.06], crot: [0.22, 0.2, -0.24],
+    rh: [0.0, 2.14, -0.6], rd: [-0.3, 0.42, -0.86], rn: [-0.94, 0.06, 0.34], re: [0.82, 0.2, 0.2],
+    lh: [-0.26, 1.12, -0.3],
+  },
+  1.32: {
+    pel: [-0.05, -0.07, -0.25], prot: [0.48, 0.36, 0], crot: [0.36, 0.28, 0],
+    rh: [-0.3, 1.4, -0.66], rd: [-0.86, -0.36, -0.36], rn: [-0.42, 0.08, 0.9], re: [0.8, -0.1, -0.1],
+    lh: [-0.42, 1.06, -0.2],
+  },
+  1.65: {
+    pel: [-0.02, -0.14, -0.32], prot: [0.66, 0.36, 0], crot: [0.42, 0.26, 0],
+    rh: [-0.5, 0.98, -0.36], rd: [-0.62, -0.42, 0.66], rn: [0.5, 0.36, 0.78], re: [0.5, 0.1, -0.8],
+    lh: [-0.44, 1.12, 0.02],
+  },
+});
+
+const inOrder = (keys) => [...keys].sort((a, b) => a[0] - b[0]);
+/** Height (m) at which the toss leaves the hand, in every serve. */
+export const TOSS_RELEASE = 1.7;
+export const SERVES = {
+  flat: compile(inOrder(FLAT_SERVE)),
+  topspin: compile(inOrder(KICK_SERVE)),
+  slice: compile(inOrder(SLICE_SERVE)),
+};
+
 
 // Smash: turn sideways, sight the ball with the left hand, short backswing,
 // then a serve-like hit.

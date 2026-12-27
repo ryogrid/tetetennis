@@ -165,6 +165,7 @@ pub fn compute_serve(
   aim_depth : Double,
   power : Double, // serve power meter value p in [0,1]
   rng : @rng.Gauss,
+  hand~ : Double = 1.0, // 1 right-handed, -1 left-handed
 ) -> Serve {
   let box = serve_box(serving_side, court_side)
   let (def_speed_mul, def_theta_min, def_theta_max) = serve_def(type_)
@@ -211,25 +212,19 @@ pub fn compute_serve(
       })
   }
 
-  // spin: rpm + axis split between lateral (top/back) and vertical (side)
-  let mut spin_rpm = 0.0
-  let mut y_spin_frac = 0.0
-  let mut y_spin_sign = 0.0
-  match type_ {
-    ServeFlat => {
-      spin_rpm = 400.0
-      y_spin_frac = 0.0
-    }
-    ServeKick => {
-      spin_rpm = 3200.0 + 1600.0 * stats.spn / 100.0
-      y_spin_frac = 0.4
-      y_spin_sign = -1.0
-    }
-    ServeSlice => {
-      spin_rpm = -(1800.0 + 900.0 * stats.srv / 100.0)
-      y_spin_frac = 0.7
-      y_spin_sign = 1.0
-    }
+  // Spin in rpm: over the ball (top +), round it (side) and about its line of
+  // flight (roll). Side spin bends the flight. Only the roll bends the bounce as
+  // well, since a ball that merely turns about the vertical axis does not grip
+  // sideways. A right-hander's slice goes to the server's left both times.
+  let (top_rpm, side_rpm, roll_rpm) = match type_ {
+    ServeFlat => (400.0, 0.0, 0.0)
+    ServeKick => ((3200.0 + 1600.0 * stats.spn / 100.0) * 0.6, 0.0, 0.0)
+    ServeSlice =>
+      (
+        -@tuning.t.serve_slice_back,
+        @tuning.t.serve_slice_side * hand,
+        @tuning.t.serve_slice_roll * hand,
+      )
   }
 
   // error model (same shape as strokes); accuracy from the power band
@@ -238,65 +233,100 @@ pub fn compute_serve(
   target_x = target_x + rng.draw() * @tuning.t.serve_err_x * err_mul
   target_z = target_z + box.z_sign * rng.draw() * @tuning.t.serve_err_z * err_mul
   speed = speed * (1.0 + rng.draw() * @tuning.t.serve_err_speed * err_mul)
-  let w_total = @vec.dabs(spin_rpm) * @physics.rpm_to_rads
-  let lateral = spin_rpm * @physics.rpm_to_rads * (1.0 - y_spin_frac)
-  let y_spin = w_total * y_spin_frac * y_spin_sign
+  let top = top_rpm * @physics.rpm_to_rads
+  let side = side_rpm * @physics.rpm_to_rads
+  let roll = roll_rpm * @physics.rpm_to_rads
   // uniform ball-speed reduction (same scale as strokes); default 1.0
   speed = speed * @tuning.t.ball_speed_scale
-  let mut solved = @physics.solve_shot(
-    from_x~,
-    from_y~,
-    from_z~,
-    target_x~,
-    target_z~,
-    speed~,
-    spin_rad_s=lateral,
-    y_spin_rad_s=y_spin,
-    theta_min_deg=def_theta_min,
-    theta_max_deg=def_theta_max,
-    drive=true,
-  )
-
-  // Side spin curves the ball laterally, which the 2D solver cannot see. One
-  // correction pass: simulate the real 3D landing, shift aim by the drift, re-solve.
-  if y_spin_frac > 0.0 {
+  // A bending ball crosses the net further out, where the net is higher, so a
+  // slice is given more room over it.
+  let margin = @tuning.t.net_margin_drive +
+    (match type_ {
+      ServeSlice => @tuning.t.serve_slice_margin
+      _ => 0.0
+    })
+  let solve = fn(x : Double, z : Double) {
+    @physics.solve_shot(
+      from_x~,
+      from_y~,
+      from_z~,
+      target_x=x,
+      target_z=z,
+      speed~,
+      spin_rad_s=top,
+      theta_min_deg=def_theta_min,
+      theta_max_deg=def_theta_max,
+      drive=true,
+      margin=Some(margin),
+    )
+  }
+  // where a serve hit with that velocity really comes down
+  let land = fn(sv : Serve) {
     let b = @physics.make_ball()
     b.px = from_x
     b.py = from_y
     b.pz = from_z
-    b.vx = solved.vx
-    b.vy = solved.vy
-    b.vz = solved.vz
-    b.sx = solved.sx
-    b.sy = solved.sy
-    b.sz = solved.sz
+    b.vx = sv.vx
+    b.vy = sv.vy
+    b.vz = sv.vz
+    b.sx = sv.sx
+    b.sy = sv.sy
+    b.sz = sv.sz
     b.activate()
-    match @physics.predict_landing(b, @physics.surface_hard) {
-      Some(landing) => {
-        let new_x = target_x - @vec.clampd(landing.x - target_x, -2.5, 2.5)
-        let z_corr = @vec.clampd(landing.z - target_z, -2.5, 2.5)
-        let new_z = target_z - z_corr
-        let final_z = if @vec.dsign(new_z) == @vec.dsign(target_z) {
-          new_z
-        } else {
-          target_z
+    @physics.predict_landing(b, @physics.surface_hard)
+  }
+  let s = solve(target_x, target_z)
+  let mut serve : Serve = { vx: s.vx, vy: s.vy, vz: s.vz, sx: s.sx, sy: s.sy, sz: s.sz }
+  match type_ {
+    ServeFlat => ()
+    ServeKick =>
+      // one pass for the depth the solver's steps miss
+      match land(serve) {
+        Some(l) => {
+          let x = target_x - @vec.clampd(l.x - target_x, -2.5, 2.5)
+          let z = target_z - @vec.clampd(l.z - target_z, -2.5, 2.5)
+          let k = solve(x, if @vec.dsign(z) == @vec.dsign(target_z) { z } else { target_z })
+          serve = { vx: k.vx, vy: k.vy, vz: k.vz, sx: k.sx, sy: k.sy, sz: k.sz }
         }
-        solved = @physics.solve_shot(
-          from_x~,
-          from_y~,
-          from_z~,
-          target_x=new_x,
-          target_z=final_z,
-          speed~,
-          spin_rad_s=lateral,
-          y_spin_rad_s=y_spin,
-          theta_min_deg=def_theta_min,
-          theta_max_deg=def_theta_max,
-          drive=true,
-        )
+        None => ()
       }
-      None => ()
+    ServeSlice => {
+      // The solver works in one upright plane and does not see the ball bend, so
+      // it is started off to the side by the angle it comes back through.
+      let vh = @vec.hypot2(s.vx, s.vz)
+      let want = @math.atan2(target_x - from_x, target_z - from_z)
+      let mut dir = want
+      for i = 0; i < 3; i = i + 1 {
+        ignore(i)
+        let ux = @math.sin(dir)
+        let uz = @math.cos(dir)
+        serve = {
+          vx: ux * vh,
+          vy: s.vy,
+          vz: uz * vh,
+          // the backspin turns with the heading; the roll is about the line of
+          // flight itself, where it has no lift
+          sx: top * uz - roll * ux,
+          sy: side,
+          sz: -top * ux - roll * uz,
+        }
+        match land(serve) {
+          Some(l) => {
+            let miss = @math.atan2(l.x - from_x, l.z - from_z) - want
+            // both headings point across the net, so they never wrap past half a turn
+            let miss = if miss > @math.PI {
+              miss - 2.0 * @math.PI
+            } else if miss < -@math.PI {
+              miss + 2.0 * @math.PI
+            } else {
+              miss
+            }
+            dir = dir - miss
+          }
+          None => break
+        }
+      }
     }
   }
-  { vx: solved.vx, vy: solved.vy, vz: solved.vz, sx: solved.sx, sy: solved.sy, sz: solved.sz }
+  serve
 }

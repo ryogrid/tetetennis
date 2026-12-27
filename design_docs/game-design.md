@@ -284,15 +284,34 @@ Three serves (`logic/shots/serve.mbt`, `ServeType`), each `(speed_mul, θ_min°,
 | Type | speed_mul | θ band | Tactics |
 |---|---|---|---|
 | **Flat** | 1.00 | −6°–4° | fastest, lowest margin; primary 1st-serve weapon |
-| **Slice** | 0.84 | −4°–6° | curves the receiver wide to open the court |
+| **Slice** | 0.84 | −4°–6° | bends the receiver wide to open the court, stays low |
 | **Kick** | 0.64 | 2°–14° | high net clearance, high bounce; the safe 2nd serve |
 
-Serve type is chosen before the toss (the human can pick; the CPU plans Flat/Slice/Kick on
+Serve type is chosen at the hit (the human picks it with the key; the CPU plans Flat/Slice/Kick on
 1st serve, Kick on 2nd). The launch speed comes from the **power meter** value `p`:
 `serve_power_speed(srv, p) · type_mul`, with
 `serve_power_speed = (42 + 36·p)·(0.82 + 0.36·srv/100)·eff_pace` (`constants.mbt`). The shot
 solver caps a flat serve at roughly **~47–50 m/s** so it still lands in the box — a clear
 jump over the old toss model and, with the new jam (§6.5), very hard to return cold.
+
+**Slice.** It spins about three axes (`serve_slice_*` in `logic/tuning`): 3500 rpm of side spin
+bend the flight, 2200 rpm about the line of flight make the bounce break the same way (a ball that
+only turns about the vertical axis grips nothing sideways), and 800 rpm of backspin keep it low.
+At 105-135 km/h it leaves its first line by about 0.9-1.0 m before the bounce, turns 12-15 degrees in all,
+and is about 2.5 m off that line at the far baseline. The start is turned the other way until the
+simulated flight comes down on the target, so the bend costs no accuracy.
+
+**Motion.** `SERVES` in `src/entities/player/motions.js` has one per type. *Flat*: straight up and
+through the ball, the palm turns out, down past the hip of the free arm. *Kick*: under a ball that is over
+the head, deeper knees and arched back, up across the ball with the chest still sideways, out to the
+racket side. *Slice*: upright, round the outside of the ball edge first, on across the body. The
+toss is the same; the key that tosses picks the motion, and if the serve is then hit as another
+type the player slides over to that one (`serveAs`).
+
+**Playing hand.** The human can be left-handed (HAND row, `Game::sel_left`, kept in
+`localStorage` as `playingHand`). The logic mirrors which side is the forehand, the toss and the
+slice, and the CPU looks for the backhand on the other side (`Ai::foe_hand`); the player on screen is
+the mirror image. The CPU is always right-handed.
 
 ### 7.2 Serve control — the power meter
 
@@ -449,7 +468,7 @@ you can't see your own contact point from there, several on-court aids are rende
 DOM-based, drawn by `src/ui.js`:
 
 - **Title flow**: select **Difficulty**, **Surface** (Clay/Grass/Hard), **Persona**
-  (radar-chart cards), **Set length** (2/4/6 games), and **Assist** level, then start.
+  (radar-chart cards), **Set length** (2/4/6 games), **Assist** level and playing **hand**, then start.
 - **Scoreboard**: games, points, both player/opponent names, a 2nd-serve indicator, and
   a tiebreak indicator.
 - **In-game HUD**: a permanent compact **control guide** on the screen edge, the serve/

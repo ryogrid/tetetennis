@@ -261,3 +261,46 @@ test "the baseliner never plans to come in; the others do, each in its way" {
   assert_true(approaches(ServeVolleyer, 8.0) > chance)
   assert_true(approaches(ServeVolleyer, 10.5) > approaches(AllRounder, 10.5))
 }
+
+///|
+test "against a left-hander the backhand is on the other side" {
+  let failing = fn(foe_hand : Double, backhand_fails : Bool) {
+    let ai = create_ai(@shots.characters[4], "hard", foe_hand~)
+    for i = 0; i < 40; i = i + 1 {
+      ai.mind.struck = 1
+      ai.mind.to_forehand = i % 2 == 0
+      note_answer(ai.mind, ai.mind.to_forehand != backhand_fails && i % 6 < 4)
+    }
+    ai
+  }
+  // the share of balls to the opponent's left: more there when the wing failing
+  // is a right-hander's backhand or a left-hander's forehand
+  let to_left = fn(foe_hand : Double, backhand_fails : Bool) {
+    let t = play(failing(foe_hand, backhand_fails), ctx_for(0.0, 12.5, 0.0), 600, 21)
+    t.to_backhand.to_double() / (t.to_backhand + t.to_forehand).to_double()
+  }
+  assert_true(to_left(1.0, true) > to_left(1.0, false) + 0.2)
+  assert_true(to_left(-1.0, false) > to_left(-1.0, true) + 0.2)
+  // a wide serve from the deuce side goes to a left-hander's backhand
+  let wide = fn(foe_hand : Double) {
+    let ai = failing(foe_hand, true)
+    let rng = @rng.Gauss::new(9)
+    let mut n = 0
+    let mut to_forehand = 0
+    for i = 0; i < 300; i = i + 1 {
+      ignore(i)
+      ai.mind.last_spot = 0
+      if choose_serve(ai, false, true, rng).preset is Wide {
+        n = n + 1
+        if ai.mind.to_forehand {
+          to_forehand = to_forehand + 1
+        }
+      }
+    }
+    (n, to_forehand)
+  }
+  let (right, right_forehand) = wide(1.0)
+  let (left, left_forehand) = wide(-1.0)
+  assert_true(left > right + 40)
+  assert_true(right_forehand == right && left_forehand == 0)
+}

@@ -41,7 +41,7 @@ export function createRenderHost(scene, audio = null) {
   openCourt.visible = false;
   scene.add(openCourt);
 
-  function startMatch(sid, pIdx, cIdx) {
+  function startMatch(sid, pIdx, cIdx, leftHanded) {
     teardownMatch();
     surfaceId = ONLY_SURFACE_ID;
     court = buildCourt(surfaceId);
@@ -55,6 +55,7 @@ export function createRenderHost(scene, audio = null) {
       side: 0,
       color: pChar.color,
       reach: reachRadius(pChar.stats.REA),
+      leftHanded,
       serveContactHeight: serveContactHeight(pChar.stats.REA),
       scene,
     });
@@ -146,9 +147,13 @@ export function createRenderHost(scene, audio = null) {
       const other = players[side ^ 1];
       if (other) other.splitStep();
     },
-    serveAnim(side, on) {
+    serveAnim(side, on, kind) {
       const p = players[side];
-      if (p) p.serveAnim(on);
+      if (p) p.serveAnim(on, kind);
+    },
+    serveStruck(side, kind) {
+      const p = players[side];
+      if (p) p.serveStruck(kind);
     },
     celebrate(side, kind) {
       const p = players[side];

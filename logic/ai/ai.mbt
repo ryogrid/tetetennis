@@ -89,6 +89,7 @@ pub(all) struct Ai {
   play : Play
   diff : Difficulty
   skill : Skill
+  foe_hand : Double // 1: a ball to the opponent's right meets the forehand; -1: the backhand
   mind : Mind
   mut pred_stamp : Int
   mut has_pred : Bool
@@ -127,6 +128,7 @@ pub fn create_ai(
   character : @shots.Character,
   difficulty_id : String,
   play~ : Play = AllRounder,
+  foe_hand~ : Double = 1.0, // the opponent: 1 right-handed, -1 left-handed
 ) -> Ai {
   // Snapshot the difficulty preset with the autotune skill scales applied
   // (all default 1.0 -> the snapshot equals the preset bit-for-bit). setParam
@@ -147,6 +149,7 @@ pub fn create_ai(
     stats: character.stats,
     style: character.style,
     play,
+    foe_hand,
     diff: d,
     skill: skill_by_id(difficulty_id),
     mind: new_mind(),

@@ -19,7 +19,7 @@ import {
 } from './vec.js';
 import { BONES, bindPose } from './body-model.js';
 import { GRIP_ANGLE, RACKET } from './metrics.js';
-import { CHANNELS, READY, SERVE, strokeMotion } from './motions.js';
+import { CHANNELS, READY, SERVES, TOSS_RELEASE, strokeMotion } from './motions.js';
 
 const G = 9.81;
 const TAU = Math.PI * 2;
@@ -33,7 +33,7 @@ const PREPARE_T = 0.62; // racket preparation starts this long before the ball a
 const PREPARE_RATE = 4.2; // fastest preparation, phase units per second
 
 // Serve toss, mirroring start_toss in logic/game/game.js.mbt.
-const TOSS_FROM = SERVE.releaseHeight;
+const TOSS_FROM = TOSS_RELEASE;
 const TOSS_OVER = 0.18; // the toss peaks this far above the contact height
 
 const MAX_WRIST = 1.2; // the wrist bends at most ~69 degrees...
@@ -84,7 +84,7 @@ export function createAnimator({ metrics: m, side, reach, serveContactHeight }) 
     time: 0,
     prep: { p: -1, fh: true, kind: '' },
     swing: null, // { motion, t, tc, p0, struck, ball }
-    serve: null, // { t, struck, ball }
+    serve: null, // { t, struck, ball, mo, was, blend }
     waiting: 0, // before the toss: seconds spent in the serve stance, 0 = no
     fade: null, // { from, t, d }
     pose: null,
@@ -355,14 +355,22 @@ export function createAnimator({ metrics: m, side, reach, serveContactHeight }) 
       if (sweet[1] > 2) rise = 1 - smooth(1.02, 1.45, p);
     } else if (sv) {
       const p = servePhase(sv);
+      let mo = sv.mo;
+      if (sv.blend < 1) {
+        // another serve than the toss promised: slide over to it
+        sv.blend = Math.min(1, sv.blend + dt / 0.12);
+        const u = smooth(0, 1, sv.blend);
+        const was = sv.was;
+        mo = { pose: (q) => lerpPose(was.pose(q), sv.mo.pose(q), u) };
+      }
       const w = sv.struck ? 1 - smooth(0.8, 1.2, sv.t - sv.t0) : 1;
-      overlay(SERVE, p, w);
+      overlay(mo, p, w);
       ball = sv.ball && toLocal(sv.ball);
       hand = p < 1 ? smooth(0.82, 0.985, p) : 1 - smooth(1.01, 1.25, p);
       body = p < 1 ? smooth(0.7, 0.985, p) : 1 - smooth(1.1, 1.6, p);
     } else if (st.waiting > 0) {
       const p = -1 + 0.72 * smooth(0, 0.7, st.waiting);
-      overlay(SERVE, p, smooth(0, 0.3, st.waiting));
+      overlay(SERVES.flat, p, smooth(0, 0.3, st.waiting));
     } else if (st.prep.p > -0.99) {
       const mo = strokeMotion('topspin', st.prep.fh, st.prep.kind);
       overlay(mo, st.prep.p, smooth(-1, -0.75, st.prep.p));
@@ -913,11 +921,21 @@ export function createAnimator({ metrics: m, side, reach, serveContactHeight }) 
     serveContactT,
 
     startSwing,
-    startServe() {
+    /** The toss goes up for a 'flat', 'topspin' (kick) or 'slice' serve. */
+    startServe(kind) {
       startFade(0.07);
       st.lunge = st.shift;
-      st.serve = { t: 0, struck: false, ball: null, column: null, lastY: TOSS_FROM };
+      st.serve = {
+        t: 0, struck: false, ball: null, column: null, lastY: TOSS_FROM, mo: SERVES[kind] || SERVES.flat, was: null, blend: 1,
+      };
       st.swing = null; st.waiting = 0; st.celebrate = null; st.prep.p = -1;
+    },
+    /** What the serve turned out to be; may differ from what the toss promised. */
+    serveAs(kind) {
+      const s = st.serve;
+      const mo = SERVES[kind];
+      if (!s || !mo || mo === s.mo) return;
+      s.was = s.mo; s.mo = mo; s.blend = 0;
     },
     /** Called with no toss running: the server settles into the serve stance. */
     awaitServe() {

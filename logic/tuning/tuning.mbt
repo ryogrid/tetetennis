@@ -76,6 +76,10 @@ pub(all) struct Tuning {
   mut serve_speed_max : Double
   mut serve_stat_base : Double
   mut serve_stat_slope : Double
+  mut serve_slice_back : Double
+  mut serve_slice_margin : Double
+  mut serve_slice_side : Double
+  mut serve_slice_roll : Double
   mut serve_sweet_lo : Double
   mut serve_sweet_hi : Double // full-accuracy band = [lo, hi]; hi < 1.0
   // AI skill scales (uniform across difficulty presets)
@@ -173,6 +177,10 @@ fn defaults() -> Tuning {
     serve_speed_max: 48.6, // 0.9x serve pace (was 54.0)
     serve_stat_base: 0.82,
     serve_stat_slope: 0.36,
+    serve_slice_back: 800.0, // rpm of backspin on a slice serve: keeps it low
+    serve_slice_margin: 0.15, // m of extra room over the net for a slice serve
+    serve_slice_side: 3500.0, // rpm about the vertical axis: bends the flight
+    serve_slice_roll: 2200.0, // rpm about the line of flight: bends the bounce
     serve_sweet_lo: 0.70,
     serve_sweet_hi: 0.88,
     ai_pos_err_scale: 1.1599322463928479, // autotuned (was 1.0)
@@ -293,6 +301,10 @@ pub fn reset_params() -> Unit {
   t.serve_speed_max = d.serve_speed_max
   t.serve_stat_base = d.serve_stat_base
   t.serve_stat_slope = d.serve_stat_slope
+  t.serve_slice_back = d.serve_slice_back
+  t.serve_slice_margin = d.serve_slice_margin
+  t.serve_slice_side = d.serve_slice_side
+  t.serve_slice_roll = d.serve_slice_roll
   t.serve_sweet_lo = d.serve_sweet_lo
   t.serve_sweet_hi = d.serve_sweet_hi
   t.ai_pos_err_scale = d.ai_pos_err_scale
@@ -377,6 +389,10 @@ pub fn set_param(name : String, v : Double) -> Bool {
     "serve_speed_max" => t.serve_speed_max = v
     "serve_stat_base" => t.serve_stat_base = v
     "serve_stat_slope" => t.serve_stat_slope = v
+    "serve_slice_back" => t.serve_slice_back = v
+    "serve_slice_margin" => t.serve_slice_margin = v
+    "serve_slice_side" => t.serve_slice_side = v
+    "serve_slice_roll" => t.serve_slice_roll = v
     "serve_sweet_lo" => t.serve_sweet_lo = v
     "serve_sweet_hi" => t.serve_sweet_hi = v
     "ai_pos_err_scale" => t.ai_pos_err_scale = v
@@ -464,6 +480,10 @@ pub fn get_param(name : String) -> Double {
     "serve_speed_max" => t.serve_speed_max
     "serve_stat_base" => t.serve_stat_base
     "serve_stat_slope" => t.serve_stat_slope
+    "serve_slice_back" => t.serve_slice_back
+    "serve_slice_margin" => t.serve_slice_margin
+    "serve_slice_side" => t.serve_slice_side
+    "serve_slice_roll" => t.serve_slice_roll
     "serve_sweet_lo" => t.serve_sweet_lo
     "serve_sweet_hi" => t.serve_sweet_hi
     "ai_pos_err_scale" => t.ai_pos_err_scale

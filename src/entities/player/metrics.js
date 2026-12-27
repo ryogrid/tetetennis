@@ -7,13 +7,15 @@ import { clamp } from './vec.js';
 export const IDEAL_CONTACT_H = 0.85;
 export const IDEAL_CONTACT_R = 0.65;
 
-// A real racket: 0.69 m long, sweet spot 0.445 m beyond the middle of the grip.
+// A real racket: 0.687 m long, 100 sq in of strings, sweet spot 0.445 m beyond
+// the middle of the grip, a little above the middle of the head.
 export const RACKET = {
   butt: -0.075, // butt cap, measured along the shaft from the middle of the grip
-  gripEnd: 0.13,
+  gripEnd: 0.13, // 0.2 m of handle
   sweet: 0.445,
-  headHalfLen: 0.165,
-  headHalfWidth: 0.125,
+  headY: 0.432, // middle of the head
+  headHalfLen: 0.169, // of the string bed
+  headHalfWidth: 0.1215,
 };
 
 // Angle between the handle and the line wrist -> middle of the grip.

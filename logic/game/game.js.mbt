@@ -103,6 +103,7 @@ enum RowKind {
   CpuStyle
   Games
   Assist
+  Hand
   Feed
   Shot
   Depth
@@ -216,6 +217,7 @@ enum RallyPhase {
 ///|
 struct MatchState {
   human : Player
+  hand : Double // the human's: 1 right-handed, -1 left-handed
   cpu : Player
   ai : @ai.Ai
   ball : @physics.Ball
@@ -269,6 +271,7 @@ struct Game {
   sel_player : Int
   sel_opp : Int
   mut sel_difficulty : Int
+  mut sel_left : Bool // the human plays left-handed
   mut sel_play : Int // CPU playing style: index into @ai.plays
   mut sel_games : Int // games to win the set
   mut is_practice : Bool // home-screen mode: false = MATCH, true = PRACTICE
@@ -426,21 +429,21 @@ fn names_c() -> String {
 // ---------------- menu navigation ----------------
 
 // The ordered list of rows shown on the setup screen for the current mode.
-// MATCH: mode + assist + difficulty + CPU style + games.
-// PRACTICE: mode + assist + feed + shot (+ depth, stroke feeds only).
+// MATCH: mode + assist + hand + difficulty + CPU style + games.
+// PRACTICE: mode + assist + hand + feed + shot (+ depth, stroke feeds only).
 ///|
 fn Game::setup_rows(self : Game) -> Array[RowKind] {
-  // Rows common to both modes (Mode, Assist) come first, in the same order, so
+  // Rows common to both modes (Mode, Assist, Hand) come first, in the same order, so
   // toggling MATCH/PRACTICE never shifts them; mode-specific rows
   // follow.
   if self.is_practice {
     if self.prac_feed == 0 {
-      [Mode, Assist, Feed, Shot, Depth]
+      [Mode, Assist, Hand, Feed, Shot, Depth]
     } else {
-      [Mode, Assist, Feed, Shot]
+      [Mode, Assist, Hand, Feed, Shot]
     }
   } else {
-    [Mode, Assist, Difficulty, CpuStyle, Games]
+    [Mode, Assist, Hand, Difficulty, CpuStyle, Games]
   }
 }
 
@@ -455,14 +458,21 @@ fn Game::show_setup(self : Game) -> Unit {
     self.sel_play,
     games_idx_of(self.sel_games),
     assist_idx(),
+    if self.sel_left { 1 } else { 0 },
     self.prac_feed,
     self.prac_shot,
     self.prac_depth,
   )
 }
 
+///|
+fn Game::set_hand(self : Game, left : Bool) -> Unit {
+  self.sel_left = left
+  @ffi.host_save_hand(self.host, if left { "left" } else { "right" })
+}
+
 // Change the focused row's value by `dir` (+1 / -1), wrapping. Mode/Feed are
-// toggles (any direction flips). Assist is applied + persisted live.
+// toggles (any direction flips). Assist and Hand are persisted live.
 ///|
 fn Game::setup_change(self : Game, dir : Int) -> Unit {
   let rows = self.setup_rows()
@@ -486,6 +496,7 @@ fn Game::setup_change(self : Game, dir : Int) -> Unit {
       @assist.set_assist_level(lvl)
       @ffi.host_save_assist(self.host, level_str(lvl))
     }
+    Hand => self.set_hand(!self.sel_left)
     Feed => {
       self.prac_feed = 1 - self.prac_feed
       if self.prac_shot >= self.prac_shot_count() {
@@ -528,6 +539,7 @@ fn Game::setup_set(self : Game, row : Int, val : Int) -> Unit {
         @assist.set_assist_level(lvl)
         @ffi.host_save_assist(self.host, level_str(lvl))
       }
+    Hand => if val >= 0 && val < 2 { self.set_hand(val == 1) }
     Feed =>
       if val >= 0 && val < 2 {
         self.prac_feed = val
@@ -650,6 +662,30 @@ fn policy_type(code : Int) -> @shots.ShotType? {
 }
 
 ///|
+// 1 right-handed, -1 left-handed. Only a human can be left-handed.
+fn Game::human_hand(self : Game) -> Double {
+  if self.sel_left && !self.cpu_vs_cpu {
+    -1.0
+  } else {
+    1.0
+  }
+}
+
+///|
+fn hand_of(ms : MatchState, side : @rules.Side) -> Double {
+  match side {
+    @rules.P => ms.hand
+    @rules.C => 1.0 // the CPU is always right-handed
+  }
+}
+
+///|
+// Is a ball at `x` on the human's forehand side? (P faces -z: the right is +x.)
+fn on_forehand(ms : MatchState, x : Double) -> Bool {
+  (x - ms.human.pos_x) * ms.hand >= 0.0
+}
+
+///|
 fn Game::start_match(self : Game) -> Unit {
   let surface_id = "hard"
   let surface = @physics.surface_by_id(surface_id)
@@ -657,6 +693,7 @@ fn Game::start_match(self : Game) -> Unit {
   let char_c = @shots.characters[self.sel_opp]
   let ai = @ai.create_ai(
     char_c, @ai.difficulties[self.sel_difficulty].id, play=@ai.plays[self.sel_play],
+    foe_hand=self.human_hand(),
   )
   // autotune CPU-vs-CPU: side P gets its own AI (always an all-rounder, so that a
   // style can be measured against it) and the AI speed multiplier
@@ -697,6 +734,7 @@ fn Game::start_match(self : Game) -> Unit {
   }
   let ms : MatchState = {
     human,
+    hand: self.human_hand(),
     cpu,
     ai,
     ball: @physics.make_ball(),
@@ -742,7 +780,9 @@ fn Game::start_match(self : Game) -> Unit {
   self.ms = Some(ms)
   self.state = Match
   self.paused = false
-  @ffi.host_start_match(self.host, surface_id, self.sel_player, self.sel_opp)
+  @ffi.host_start_match(
+    self.host, surface_id, self.sel_player, self.sel_opp, ms.hand < 0.0,
+  )
   @ffi.host_hide_menu(self.host)
   @ffi.host_show_hud(self.host)
   self.next_point(ms)
@@ -960,7 +1000,7 @@ fn Game::position_for_serve(self : Game, ms : MatchState) -> Unit {
   ms.cpu_serve_plan = None
   ms.p_serve_plan = None
   ent(ms, sv).end_serve_anim()
-  @ffi.host_serve_anim(self.host, side_int(sv), false)
+  @ffi.host_serve_anim(self.host, side_int(sv), false, "flat")
   // tell the presentation layer and the CPU how tense the upcoming point is
   let sit = @rules.point_situation(ms.m)
   if !is_practice_ms(ms) {
@@ -977,7 +1017,8 @@ fn Game::position_for_serve(self : Game, ms : MatchState) -> Unit {
 }
 
 ///|
-fn Game::start_toss(self : Game, ms : MatchState) -> Unit {
+// `kind` is the serve planned, for the motion only: the human settles it at the hit.
+fn Game::start_toss(self : Game, ms : MatchState, kind : @shots.ServeType) -> Unit {
   if ms.point_start_t < 0.0 {
     ms.point_start_t = ms.time // first serve attempt (lets/2nd serves keep it)
   }
@@ -989,7 +1030,8 @@ fn Game::start_toss(self : Game, ms : MatchState) -> Unit {
   }
   let b = ms.ball
   b.active = true
-  b.px = e.pos_x + 0.15 * sv_sign
+  // up on the side of the racket
+  b.px = e.pos_x + 0.15 * sv_sign * hand_of(ms, sv)
   b.py = 1.7
   b.pz = e.pos_z - 0.3 * sv_sign
   let contact_h = @physics.serve_contact_h(e.stats.rea)
@@ -1000,7 +1042,7 @@ fn Game::start_toss(self : Game, ms : MatchState) -> Unit {
   b.sy = 0.0
   b.sz = 0.0
   e.start_serve_anim()
-  @ffi.host_serve_anim(self.host, side_int(sv), true)
+  @ffi.host_serve_anim(self.host, side_int(sv), true, serve_flash_str(kind))
   ms.point_state = Serving
   ms.serve_meter = 0.0
   ms.serve_meter_t = 0.0
@@ -1041,8 +1083,9 @@ fn Game::execute_serve(
   let from_y = @vec.dmax(1.6, @vec.dmin(b.py, contact_h))
   let res = @shots.compute_serve(
     e.stats, ty, b.px, from_y, b.pz, sv, ms.court_side, aim_x, aim_depth,
-    power, self.rng,
+    power, self.rng, hand=hand_of(ms, sv),
   )
+  @ffi.host_serve_struck(self.host, side_int(sv), serve_flash_str(ty))
   b.py = from_y
   b.vx = res.vx
   b.vy = res.vy
@@ -1693,7 +1736,7 @@ fn Game::update_human_charge(self : Game, ms : MatchState, dt : Double) -> Unit 
 fn Game::fire_charged_swing(self : Game, ms : MatchState, safety : Bool) -> Unit {
   let ph = ms.human
   let b = ms.ball
-  let fh = b.px - ph.pos_x >= 0.0
+  let fh = on_forehand(ms, b.px)
   ph.swing_charge = ph.charge
   ph.swing_no_perfect = safety
   ph.charging = false
@@ -1854,8 +1897,11 @@ fn Game::handle_match_input(self : Game) -> Unit {
   if ms.point_state == PreServe && server(ms) == @rules.P {
     // any shot-select key (Z/X/C/V) — or the mobile shot button — tosses
     match shot {
-      Some(_) => self.start_toss(ms)
-      None => if touch_shot { self.start_toss(ms) }
+      Some(s) => self.start_toss(ms, stroke_to_serve(s))
+      None =>
+        if touch_shot {
+          self.start_toss(ms, stroke_to_serve(self.touch_serve_type()))
+        }
     }
   } else if ms.point_state == Serving && server(ms) == @rules.P {
     match shot {
@@ -1920,7 +1966,7 @@ pub fn fixed_update(dt : Double) -> Unit {
     if ms.point_state == Rally && ms.rally_phase != Over {
       let mv = @ai.update_ai(p_ai(ms), p_ai_ctx(ms), self.rng)
       if mv.swing {
-        let fh = b.px - ms.human.pos_x >= 0.0 // P faces -z
+        let fh = on_forehand(ms, b.px)
         if ms.human.start_swing(mv.swing_type, fh) {
           ms.human.pending_type = mv.swing_type
           // aim is hitter-frame (mirror-invariant) — no un-mirror needed
@@ -2079,33 +2125,34 @@ pub fn fixed_update(dt : Double) -> Unit {
           if ms.state_timer > 0.8 {
             if p.feed == 1 {
               // serve feed: forced type, randomized placement, sweet-band power
+              let kind = @shots.practice_serve_type(p.shot)
               ms.cpu_serve_plan = Some({
-                type_: @shots.practice_serve_type(p.shot),
+                type_: kind,
                 preset: self.prac_random_preset(),
                 row: 0.0,
                 power: 0.8,
               })
-              self.start_toss(ms)
+              self.start_toss(ms, kind)
             } else {
               self.start_feed(ms, p)
             }
           }
         None =>
           if server(ms) == @rules.C && ms.state_timer > @ai.serve_pause(ms.ai) {
-            ms.cpu_serve_plan = Some(
-              @ai.choose_serve(ms.ai, ms.serve_number == 2, ms.court_side == Deuce, self.rng),
+            let plan = @ai.choose_serve(
+              ms.ai, ms.serve_number == 2, ms.court_side == Deuce, self.rng,
             )
-            self.start_toss(ms)
+            ms.cpu_serve_plan = Some(plan)
+            self.start_toss(ms, plan.type_)
           } else if self.cpu_vs_cpu &&
             server(ms) == @rules.P &&
             ms.state_timer > @ai.serve_pause(p_ai(ms)) {
             // CPU-vs-CPU: the P-side AI serves with the same plan machinery
-            ms.p_serve_plan = Some(
-              @ai.choose_serve(
-                p_ai(ms), ms.serve_number == 2, ms.court_side == Deuce, self.rng,
-              ),
+            let plan = @ai.choose_serve(
+              p_ai(ms), ms.serve_number == 2, ms.court_side == Deuce, self.rng,
             )
-            self.start_toss(ms)
+            ms.p_serve_plan = Some(plan)
+            self.start_toss(ms, plan.type_)
           }
       }
     }
@@ -2143,7 +2190,7 @@ pub fn fixed_update(dt : Double) -> Unit {
         ms.point_state = PreServe
         ms.state_timer = 0.7
         ent(ms, sv).end_serve_anim()
-        @ffi.host_serve_anim(self.host, side_int(sv), false)
+        @ffi.host_serve_anim(self.host, side_int(sv), false, "flat")
       }
     }
     Rally => self.rally_step(ms, dt)
@@ -2505,6 +2552,7 @@ pub fn game_init(host : @ffi.Host, seed : Int) -> Unit {
     sel_player: 4,
     sel_opp: 4,
     sel_difficulty: 1,
+    sel_left: false,
     sel_play: 1, // all-rounder
     sel_games: 6,
     is_practice: false,
@@ -2526,5 +2574,6 @@ pub fn game_init(host : @ffi.Host, seed : Int) -> Unit {
     "on" => @assist.set_assist_level(On)
     _ => () // unknown (incl. legacy "full") keeps the default On
   }
+  self.sel_left = @ffi.host_load_hand(host) == "left"
   self.show_title()
 }
