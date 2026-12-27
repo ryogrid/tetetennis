@@ -9,16 +9,18 @@
 import * as THREE from 'three';
 import { mergeGeometries, mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { merge, box, bar, paint, seeded } from './geometry.js';
+import { WALL } from './walls.js';
 
 const ROWS = 8;
 const TREAD = 0.85;     // depth of a row (m)
 const RISE = 0.46;      // step up per row
-const FLOOR0 = 1.12;    // height of the first row's floor
+const FLOOR0 = 1.12;    // height of the first row's floor beside the court
+const FLOOR_FAR = WALL.height - 0.12; // and on top of the wall behind the player
 const SEAT_H = 0.44;
 const PITCH = 0.56;     // seat to seat
-const SIDE_X = 10.1;    // front wall of the side stands
-const FAR_Z = -18.7;    // front wall of the far stand
-const SIDE_END = 17.2;  // the side stands run from the far wall to here
+const SIDE_X = WALL.x;  // front wall of the side stands
+const FAR_Z = -WALL.z;  // the far stand rises behind the wall
+const SIDE_END = WALL.z; // the side stands run from wall to wall
 const EMPTY = 0.14;     // share of seats nobody sits in
 const NEAR_Z = -2;      // the detailed figure sits in the side stands this side of here,
 const NEAR_ROWS = 4;    // in the front rows
@@ -209,23 +211,23 @@ const packed = (hex) => { // as linear 8-bit colour, the space the shader lights
 // ------------------------------------------------------------------- the stands
 
 /** Rows of one straight stand, in its own frame: +z faces the court, x along it. */
-function* seatPositions(length, rnd) {
+function* seatPositions(length, floor, rnd) {
   const n = Math.floor((length - 0.6) / PITCH);
   const aisle = 11; // seats between two stairways
   for (let row = 0; row < ROWS; row++) {
     for (let i = 0; i < n; i++) {
       if (i % (aisle + 2) >= aisle) continue; // stairs
       const x = (i - (n - 1) / 2) * PITCH;
-      yield { row, x, y: FLOOR0 + row * RISE + SEAT_H, z: -(row + 0.74) * TREAD, taken: rnd() >= EMPTY };
+      yield { row, x, y: floor + row * RISE + SEAT_H, z: -(row + 0.74) * TREAD, taken: rnd() >= EMPTY };
     }
   }
 }
 
-function standParts(length) {
+function standParts(length, floor, panels) {
   const parts = [];
   const n = Math.floor((length - 0.6) / PITCH);
   for (let row = 0; row < ROWS; row++) {
-    const y = FLOOR0 + row * RISE;
+    const y = floor + row * RISE;
     // tread, and a riser that catches a little light along its edge
     parts.push(box(length, 0.06, TREAD, 0, y - 0.03, -(row + 0.5) * TREAD, 0x3a3d44));
     parts.push(box(length, RISE, 0.05, 0, y - RISE / 2, -row * TREAD - 0.025, 0x24262c));
@@ -236,20 +238,22 @@ function standParts(length) {
       parts.push(box(PITCH * 1.9, 0.02, 0.05, x, y + RISE / 2, -(row + 0.52) * TREAD, 0xb9a24a));
     }
   }
-  const back = FLOOR0 + ROWS * RISE;
+  const back = floor + ROWS * RISE;
   parts.push(box(length, back + 1.1, 0.12, 0, (back + 1.1) / 2, -ROWS * TREAD - 0.06, 0x191b21));
   // front wall: padded windscreen panels between posts, with a rail on top
-  parts.push(box(length, FLOOR0 + 0.12, 0.08, 0, (FLOOR0 + 0.12) / 2, 0.02, 0x0f2c3d));
-  for (let x = -length / 2 + 1; x < length / 2; x += 2) {
-    parts.push(box(0.03, FLOOR0 + 0.1, 0.02, x, (FLOOR0 + 0.1) / 2, 0.066, 0x0a1f2c));
+  if (panels) {
+    parts.push(box(length, floor + 0.12, 0.08, 0, (floor + 0.12) / 2, -0.02, 0x10365c));
+    for (let x = -length / 2 + 1; x < length / 2; x += 2) {
+      parts.push(box(0.03, floor + 0.1, 0.02, x, (floor + 0.1) / 2, 0.026, 0x0a1f2c));
+    }
+    parts.push(box(length, 0.03, 0.02, 0, 0.05, 0.028, 0xb9c0c7));
   }
-  parts.push(box(length, 0.05, 0.12, 0, FLOOR0 + 0.14, 0.02, 0x8a929b));
-  parts.push(box(length, 0.03, 0.02, 0, 0.05, 0.068, 0xb9c0c7));
+  parts.push(box(length, 0.05, 0.12, 0, floor + 0.14, -0.04, 0x8a929b));
   for (let x = -length / 2 + 1; x < length / 2; x += 2) {
-    parts.push(bar([x, FLOOR0 + 0.14, 0], [x, FLOOR0 + 0.62, 0], 0.014, 0x8a929b, 4));
+    parts.push(bar([x, floor + 0.14, -0.05], [x, floor + 0.62, -0.05], 0.014, 0x8a929b, 4));
   }
-  parts.push(bar([-length / 2, FLOOR0 + 0.62, 0], [length / 2, FLOOR0 + 0.62, 0], 0.018, 0xa6adb5, 5));
-  parts.push(bar([-length / 2, FLOOR0 + 0.38, 0], [length / 2, FLOOR0 + 0.38, 0], 0.01, 0x8a929b, 4));
+  parts.push(bar([-length / 2, floor + 0.62, -0.05], [length / 2, floor + 0.62, -0.05], 0.018, 0xa6adb5, 5));
+  parts.push(bar([-length / 2, floor + 0.38, -0.05], [length / 2, floor + 0.38, -0.05], 0.01, 0x8a929b, 4));
   return parts;
 }
 
@@ -277,9 +281,9 @@ export function buildCrowd() {
 
   const sideLen = SIDE_END - FAR_Z;
   const stands = [
-    { len: sideLen, at: [-SIDE_X, 0, (SIDE_END + FAR_Z) / 2], yaw: Math.PI / 2 },
-    { len: sideLen, at: [SIDE_X, 0, (SIDE_END + FAR_Z) / 2], yaw: -Math.PI / 2 },
-    { len: SIDE_X * 2, at: [0, 0, FAR_Z], yaw: 0 },
+    { len: sideLen, at: [-SIDE_X, 0, (SIDE_END + FAR_Z) / 2], yaw: Math.PI / 2, floor: FLOOR0 },
+    { len: sideLen, at: [SIDE_X, 0, (SIDE_END + FAR_Z) / 2], yaw: -Math.PI / 2, floor: FLOOR0 },
+    { len: SIDE_X * 2, at: [0, 0, FAR_Z - 0.08], yaw: 0, floor: FLOOR_FAR }, // its front is the wall (walls.js)
   ];
 
   const concrete = [];
@@ -288,10 +292,13 @@ export function buildCrowd() {
   const place = new THREE.Matrix4();
   const q = new THREE.Quaternion();
   const up = new THREE.Vector3(0, 1, 0);
-  stands.forEach(({ len, at, yaw }, si) => {
+  // a dark slope behind the near wall, for the replay camera; seen from the court only
+  concrete.push(paint(new THREE.PlaneGeometry(SIDE_X * 2, 6.2)
+    .rotateX(-0.45).rotateY(Math.PI).translate(0, 3.95, WALL.z + 3.3), 0x15171c));
+  stands.forEach(({ len, at, yaw, floor }, si) => {
     place.makeRotationY(yaw).setPosition(...at);
-    for (const g of standParts(len)) concrete.push(g.applyMatrix4(place));
-    for (const s of seatPositions(len, rnd)) {
+    for (const g of standParts(len, floor, si < 2)) concrete.push(g.applyMatrix4(place));
+    for (const s of seatPositions(len, floor, rnd)) {
       const p = new THREE.Vector3(s.x, s.y, s.z).applyMatrix4(place);
       seats.push(new THREE.Matrix4().compose(p, q.setFromAxisAngle(up, yaw), new THREE.Vector3(1, 1, 1)));
       if (!s.taken) continue;

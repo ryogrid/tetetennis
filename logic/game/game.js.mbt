@@ -8,6 +8,15 @@
 let point_over_dur : Double = 2.0
 
 ///|
+let point_skip_after : Double = 0.7 // a press ends the pause from here on
+
+///|
+let fault_fly_dur : Double = 0.8 // the ball flies on after a fault or a let
+
+///|
+let fault_skip_after : Double = 0.25
+
+///|
 let slowmo_scale : Double = 0.6
 
 ///|
@@ -158,6 +167,8 @@ struct MatchStats {
   mut c_net_won : Int
   mut p_came_net : Bool // came to net during the current point
   mut c_came_net : Bool
+  mut p_aces : Int
+  mut c_aces : Int
 }
 
 ///|
@@ -186,6 +197,8 @@ fn new_match_stats() -> MatchStats {
     c_net_won: 0,
     p_came_net: false,
     c_came_net: false,
+    p_aces: 0,
+    c_aces: 0,
   }
 }
 
@@ -216,6 +229,9 @@ struct MatchState {
   mut bounces : Int
   mut serve_net_touched : Bool
   mut off_volley : Bool // the ball in play was last hit as a volley
+  mut serve_again : Bool // PointOver after a fault or a let: the serve is repeated
+  mut early_hold : Bool // shot button held while the serve was still on its way
+  mut advice : @shots.ShotType? // suggested shot for the incoming ball
   mut ball_stamp : Int
   mut sweet_stamp : Int
   mut has_sweet : Bool
@@ -562,6 +578,7 @@ fn stats_string(ms : MatchState) -> String {
   let p1 = (s.p_first_in.to_double() / p_fs.to_double() * 100.0).to_int()
   let c1 = (s.c_first_in.to_double() / c_fs.to_double() * 100.0).to_int()
   "Winners\t\{s.p_winners}\t\{s.c_winners};" +
+  "Aces\t\{s.p_aces}\t\{s.c_aces};" +
   "Unforced errors\t\{s.p_unforced}\t\{s.c_unforced};" +
   "Double faults\t\{s.p_double_faults}\t\{s.c_double_faults};" +
   "1st serve in\t\{p1}%\t\{c1}%;" +
@@ -686,6 +703,9 @@ fn Game::start_match(self : Game) -> Unit {
     bounces: 0,
     serve_net_touched: false,
     off_volley: false,
+    serve_again: false,
+    early_hold: false,
+    advice: None,
     ball_stamp: 0,
     sweet_stamp: -1,
     has_sweet: false,
@@ -771,6 +791,7 @@ fn Game::show_sweet(self : Game, ms : MatchState, x : Double, y : Double, z : Do
 ///|
 fn Game::hide_sweet(self : Game, ms : MatchState) -> Unit {
   ms.has_sweet = false
+  ms.advice = None
   @ffi.host_hide_trail(self.host)
 }
 
@@ -785,11 +806,35 @@ fn Game::show_trajectory_trail(self : Game, ms : MatchState) -> Unit {
     return
   }
   let from = if already_bounced { 0.0 } else { traj.bounce_t - 0.45 }
+  // suggested shot: slice for a ball that stays low, flat for a short one that
+  // sits up, topspin otherwise
+  let mut peak = 0.0
+  let mut bounce_z = 0.0
+  for p in traj.points {
+    if p.after_bounce {
+      if bounce_z == 0.0 {
+        bounce_z = p.z
+      }
+      peak = @vec.dmax(peak, p.y)
+    }
+  }
+  ms.advice = if bounce_z == 0.0 {
+    None
+  } else if peak < 0.65 {
+    Some(Slice)
+  } else if bounce_z < @physics.court_service_line && peak > 1.0 {
+    Some(Flat)
+  } else {
+    Some(Topspin)
+  }
   let buf : Array[Double] = []
   let ys : Array[Double] = []
   let after : Array[Bool] = []
   let mut shown = 0
   for p in traj.points {
+    if walls_on() && p.z > @physics.wall_z {
+      break // the path ends at the wall
+    }
     if p.t >= from && p.z > 0.3 {
       buf.push(p.x)
       buf.push(p.y)
@@ -951,6 +996,7 @@ fn Game::start_toss(self : Game, ms : MatchState) -> Unit {
   ms.point_state = Serving
   ms.serve_meter = 0.0
   ms.serve_meter_t = 0.0
+  @ffi.host_crowd_hush(self.host, true)
   @ffi.host_sfx(self.host, "sfxToss")
 }
 
@@ -1004,11 +1050,10 @@ fn Game::execute_serve(
   ms.point_state = Rally
   ms.ball_stamp = ms.ball_stamp + 1
   let speed = @vec.hypot3(res.vx, res.vy, res.vz)
-  @ffi.host_sfx_hit(self.host, speed, "serve", b.px, b.pz, false)
-  match @physics.predict_landing(b, ms.surface) {
-    Some(l) => @ffi.host_show_landing(self.host, l.x, l.z)
-    None => ()
-  }
+  @ffi.host_sfx_hit(
+    self.host, speed, "serve", b.px, b.pz, false, @shots.serve_accuracy(power),
+  )
+  self.mark_landing(ms)
   if sv == @rules.P {
     @ffi.host_hit_fx(self.host, b.px, b.py, b.pz, @shots.serve_index(power))
     @ffi.host_flash_shot(self.host, serve_flash_str(ty))
@@ -1038,6 +1083,7 @@ fn Game::prac_random_preset(self : Game) -> @shots.Preset {
 // a live groundstroke the human returns.
 ///|
 fn Game::start_feed(self : Game, ms : MatchState, p : Practice) -> Unit {
+  @ffi.host_crowd_hush(self.host, true)
   let cpu = ms.cpu
   let b = ms.ball
   // ball at the CPU's racket: a clean, slow contact so any shot type computes
@@ -1084,12 +1130,9 @@ fn Game::start_feed(self : Game, ms : MatchState, p : Practice) -> Unit {
       @ffi.host_start_swing(self.host, 1, shot_type_str(ty), fh, motion)
       @ffi.host_sfx_hit(
         self.host, @vec.hypot3(r.vx, r.vy, r.vz), shot_type_str(r.shot_type),
-        b.px, b.pz, r.mishit,
+        b.px, b.pz, r.mishit, r.q,
       )
-      match @physics.predict_landing(b, ms.surface) {
-        Some(l) => @ffi.host_show_landing(self.host, l.x, l.z)
-        None => ()
-      }
+      self.mark_landing(ms)
     }
   }
 }
@@ -1107,6 +1150,7 @@ fn Game::attempt_contact(
   perfect_eligible~ : Bool = false,
   charge_cc~ : Double = 0.0,
   can_wait~ : Bool = false,
+  held_too_long~ : Bool = false,
 ) -> Bool {
   let b = ms.ball
   if !b.active || ms.rally_phase != Live {
@@ -1170,32 +1214,37 @@ fn Game::attempt_contact(
       }
       @ffi.host_sfx_hit(
         self.host, @vec.hypot3(r.vx, r.vy, r.vz), shot_type_str(r.shot_type),
-        b.px, b.pz, r.mishit,
+        b.px, b.pz, r.mishit, r.q,
       )
+      if r.stretched {
+        @ffi.host_crowd_gasp(self.host) // it came back after all
+      }
       if side == @rules.P {
         @ffi.host_hit_fx(
           self.host, b.px, b.py, b.pz,
           @shots.shot_index(r.q, charge_cc, mishit=r.mishit),
         )
         @ffi.host_flash_shot(self.host, shot_type_str(r.shot_type))
-        // hitting-point quality (0..100) feedback on the left of the screen
-        @ffi.host_hit_quality(self.host, (r.q * 100.0).to_int())
         if r.perfect {
           @ffi.host_sfx(self.host, "sfxPerfect")
         }
-        // smash-style label: SMASH / VOLLEY / the groundstroke's shot type
-        if r.smash {
-          @ffi.host_toast(self.host, "SMASH!", 700)
+        // SMASH / VOLLEY / the shot type, its pace, and what cost the contact most
+        let label = if r.smash {
+          "SMASH!"
         } else if r.volley {
-          @ffi.host_toast(self.host, "VOLLEY", 700)
+          "VOLLEY"
         } else {
-          @ffi.host_toast(self.host, stroke_label(r.shot_type), 700)
+          stroke_label(r.shot_type)
         }
+        @ffi.host_contact(
+          self.host,
+          label,
+          @vec.hypot3(r.vx, r.vy, r.vz) * 3.6,
+          if held_too_long { "HELD TOO LONG" } else { r.note },
+          (r.q * 100.0).to_int(),
+        )
       }
-      match @physics.predict_landing(b, ms.surface) {
-        Some(l) => @ffi.host_show_landing(self.host, l.x, l.z)
-        None => @ffi.host_hide_landing(self.host)
-      }
+      self.mark_landing(ms)
       true
     }
   }
@@ -1214,7 +1263,7 @@ fn Game::fault(self : Game, ms : MatchState) -> Unit {
     ms.serve_number = 2
     @ffi.host_banner(self.host, "FAULT")
     @ffi.host_sfx(self.host, "sfxFault")
-    self.position_for_serve(ms)
+    self.repeat_serve(ms)
     self.refresh_score(ms)
   } else {
     @ffi.host_banner(self.host, "DOUBLE FAULT")
@@ -1230,6 +1279,26 @@ fn Game::fault(self : Game, ms : MatchState) -> Unit {
 }
 
 // ---- match-stats helpers (Appendix A.6) ----
+
+///|
+/// Are the walls there? (off only in comparisons, see @tuning)
+fn walls_on() -> Bool {
+  @tuning.t.walls > 0.0
+}
+
+///|
+/// Ring on the court where the ball will land; none if that is behind a wall.
+fn Game::mark_landing(self : Game, ms : MatchState) -> Unit {
+  match @physics.predict_landing(ms.ball, ms.surface) {
+    Some(l) =>
+      if @vec.dabs(l.z) < @physics.wall_z && @vec.dabs(l.x) < @physics.wall_x {
+        @ffi.host_show_landing(self.host, l.x, l.z)
+      } else {
+        @ffi.host_hide_landing(self.host)
+      }
+    None => @ffi.host_hide_landing(self.host)
+  }
+}
 
 ///|
 fn Game::record_winner(self : Game, ms : MatchState, side : @rules.Side) -> Unit {
@@ -1256,7 +1325,33 @@ fn Game::let_serve(self : Game, ms : MatchState) -> Unit {
   @ffi.host_banner(self.host, "LET")
   @ffi.host_sfx(self.host, "sfxFault")
   @ffi.host_hide_landing(self.host)
+  self.repeat_serve(ms)
+}
+
+///|
+/// The serve is to be repeated: the ball flies on for a moment first, so that a
+/// long one reaches the wall.
+fn Game::repeat_serve(self : Game, ms : MatchState) -> Unit {
+  if walls_on() {
+    ms.serve_again = true
+    ms.rally_phase = Over
+    ms.point_state = PointOver
+    ms.state_timer = 0.0
+    @ffi.host_hide_landing(self.host)
+    self.hide_sweet(ms)
+  } else {
+    self.position_for_serve(ms)
+  }
+}
+
+///|
+/// Back to the serving places after a fault or a let. The time the ball flew on
+/// counts as part of the CPU's pause before its serve.
+fn Game::serve_again(self : Game, ms : MatchState) -> Unit {
+  let waited = ms.state_timer
+  ms.serve_again = false
   self.position_for_serve(ms)
+  ms.state_timer = waited
 }
 
 ///|
@@ -1264,6 +1359,7 @@ fn Game::point_end(self : Game, ms : MatchState, winner : @rules.Side, call_text
   ms.rally_phase = Over
   ms.point_state = PointOver
   ms.state_timer = 0.0
+  @ffi.host_crowd_hush(self.host, false)
   @ffi.host_hide_landing(self.host)
   self.hide_sweet(ms)
   // practice: no scoring, no stats, no banners — just re-feed after the cooldown
@@ -1311,6 +1407,7 @@ fn Game::point_end(self : Game, ms : MatchState, winner : @rules.Side, call_text
   })
   ms.last_end_kind = 3
   ms.point_start_t = -1.0
+  let end_kind = ms.point_log[ms.point_log.length() - 1].end_kind
   let ev = @rules.add_point(ms.m, winner)
   // notable-point signal for replays / highlight ranking / tension audio
   let is_game = ev == @rules.Game || ev == @rules.SetWon
@@ -1322,9 +1419,11 @@ fn Game::point_end(self : Game, ms : MatchState, winner : @rules.Side, call_text
   // the winner celebrates a game / break / set
   if is_game || is_break {
     @ffi.host_celebrate(self.host, side_int(winner), "big")
+  } else if end_kind == 0 || rally_len >= 8 {
+    @ffi.host_celebrate(self.host, side_int(winner), "point")
   }
   let win_name = names_for(ms, winner)
-  @ffi.host_sfx_crowd(self.host, if winner == @rules.P { 1.0 } else { 0.55 })
+  @ffi.host_sfx_crowd(self.host, applause(end_kind, rally_len, winner == @rules.P))
   if call_text != "" {
     @ffi.host_banner(self.host, call_text)
   }
@@ -1346,6 +1445,19 @@ fn Game::point_end(self : Game, ms : MatchState, winner : @rules.Side, call_text
 }
 
 ///|
+/// How much the stands applaud a point, 0..1: a double fault gets next to
+/// nothing, a winner more, a long rally most; the human is the home player.
+fn applause(end_kind : Int, rally_len : Int, human_won : Bool) -> Double {
+  let base = match end_kind {
+    0 => 0.75
+    2 => 0.15
+    _ => 0.4
+  }
+  let long = @vec.dmin(0.3, 0.03 * rally_len.to_double())
+  @vec.dmin(1.0, base + long) * (if human_won { 1.0 } else { 0.65 })
+}
+
+///|
 fn Game::process_bounce(self : Game, ms : MatchState, px : Double, pz : Double, speed : Double) -> Unit {
   @ffi.host_sfx_bounce(self.host, speed, ms.surface_id, px, pz)
   @ffi.host_bounce_fx(self.host, px, pz, speed, ms.surface_id)
@@ -1356,7 +1468,8 @@ fn Game::process_bounce(self : Game, ms : MatchState, px : Double, pz : Double, 
   let dzs = az - @physics.court_half_len
   let mx = if dxs < 0.0 { -dxs } else { dxs }
   let mz = if dzs < 0.0 { -dzs } else { dzs }
-  if mx < 0.10 || mz < 0.10 {
+  let on_line = mx < 0.10 || mz < 0.10
+  if on_line {
     let is_in = ax <= @physics.court_half_width && az <= @physics.court_half_len
     @ffi.host_close_call(self.host, px, pz, is_in)
   }
@@ -1385,7 +1498,6 @@ fn Game::process_bounce(self : Game, ms : MatchState, px : Double, pz : Double, 
   }
   // live rally
   let side : @rules.Side = if pz > 0.0 { @rules.P } else { @rules.C }
-  let last = ms.last_hit_by
   if ms.bounces == 0 {
     if ms.last_hit_by == Some(side) {
       // ball never made it across (net dribble / mishit straight down)
@@ -1397,32 +1509,65 @@ fn Game::process_bounce(self : Game, ms : MatchState, px : Double, pz : Double, 
     let in_z = @vec.dabs(pz) <= @physics.court_half_len + @physics.line_grace
     if in_x && in_z {
       ms.bounces = 1
+      if on_line {
+        @ffi.host_crowd_gasp(self.host)
+      }
       // this in-bounds rally shot's first bounce; deep = behind the service line
       ms.stats.total_first_bounces = ms.stats.total_first_bounces + 1
       if @vec.dabs(pz) >= @physics.court_service_line {
         ms.stats.deep_first_bounces = ms.stats.deep_first_bounces + 1
       }
     } else {
-      @ffi.host_sfx(self.host, "sfxOut")
-      let w = match last {
-        Some(@rules.P) => @rules.C
-        _ => @rules.P
-      }
-      match last {
-        Some(s) => self.record_error(ms, s) // hit out = unforced error
-        None => ()
-      }
-      self.point_end(ms, w, "OUT")
+      self.ball_out(ms)
     }
   } else {
-    // double bounce: opponent of last hitter failed to return = a winner
-    match last {
-      Some(s) => {
-        self.record_winner(ms, s)
-        self.point_end(ms, s, "")
+    self.ball_past(ms)
+  }
+}
+
+///|
+/// The ball in play cannot land in any more: the last hitter's error.
+fn Game::ball_out(self : Game, ms : MatchState) -> Unit {
+  @ffi.host_sfx(self.host, "sfxOut")
+  let w = match ms.last_hit_by {
+    Some(@rules.P) => @rules.C
+    _ => @rules.P
+  }
+  match ms.last_hit_by {
+    Some(s) => self.record_error(ms, s) // hit out = unforced error
+    None => ()
+  }
+  self.point_end(ms, w, "OUT")
+}
+
+///|
+/// The opponent of the last hitter failed to return a good ball: a winner, or
+/// an ace if it was the serve.
+fn Game::ball_past(self : Game, ms : MatchState) -> Unit {
+  match ms.last_hit_by {
+    Some(s) => {
+      let ace = ms.stats.rally_shots == 0 && s == server(ms) && !is_practice_ms(ms)
+      if ace {
+        match s {
+          @rules.P => ms.stats.p_aces = ms.stats.p_aces + 1
+          @rules.C => ms.stats.c_aces = ms.stats.c_aces + 1
+        }
       }
-      None => ()
+      self.record_winner(ms, s)
+      self.point_end(ms, s, if ace { "ACE" } else { "" })
     }
+    None => ()
+  }
+}
+
+///|
+/// A wall, or the stands behind it, ends the point: the ball is dead there. The
+/// winner is the one the next bounce would have found.
+fn Game::ball_dead(self : Game, ms : MatchState) -> Unit {
+  match ms.rally_phase {
+    Serve => self.fault(ms)
+    Live => if ms.bounces == 0 { self.ball_out(ms) } else { self.ball_past(ms) }
+    _ => ()
   }
 }
 
@@ -1452,7 +1597,7 @@ fn Game::confirm_pressed(self : Game) -> Bool {
 }
 
 ///|
-// Touch (mobile) shot-type selections, chosen via the on-screen F/T/S picker.
+// Touch (mobile) shot-type selections, chosen via the on-screen D/F/T/S picker.
 // These replace the old random pick; the JS side remembers serve and stroke
 // independently (defaults: stroke=Flat, serve=Topspin/"spin").
 fn Game::touch_stroke_type(self : Game) -> @shots.ShotType {
@@ -1491,6 +1636,7 @@ fn Game::update_human_charge(self : Game, ms : MatchState, dt : Double) -> Unit 
     ms.last_hit_by == Some(@rules.C) &&
     ms.ball.active
   if !live || ph.swinging || ph.whiff_cd > 0.0 {
+    self.watch_early_press(ms)
     if ph.charging {
       ph.charging = false
       @ffi.host_hide_charge(self.host)
@@ -1549,6 +1695,52 @@ fn Game::fire_charged_swing(self : Game, ms : MatchState, safety : Bool) -> Unit
   )
   @ffi.host_start_swing(self.host, 0, shot_type_str(ph.charge_type), fh, motion)
   @ffi.host_hide_charge(self.host)
+}
+
+// A stroke can only be charged once the serve has bounced. Letting go of the
+// button before that does nothing, so say why.
+///|
+fn Game::watch_early_press(self : Game, ms : MatchState) -> Unit {
+  let coming = ms.point_state == Rally &&
+    ms.rally_phase == Serve &&
+    ms.last_hit_by == Some(@rules.C)
+  let held = @ffi.host_shot_held(self.host) != "" ||
+    @ffi.host_is_down(self.host, "TouchShot")
+  if coming && ms.early_hold && !held {
+    @ffi.host_contact(self.host, "", 0.0, "EARLY", -1)
+  }
+  ms.early_hold = coming && held
+}
+
+///|
+/// The human swung at a playable ball and met nothing: say what was wrong.
+/// A ball that is going out was rightly left alone.
+fn Game::show_miss(self : Game, ms : MatchState) -> Unit {
+  let b = ms.ball
+  if ms.rally_phase != Live || ms.last_hit_by != Some(@rules.C) || !b.active {
+    return
+  }
+  if ms.bounces == 0 {
+    match @physics.predict_landing(b, ms.surface) {
+      Some(l) =>
+        if @vec.dabs(l.x) > @physics.court_half_width + @physics.line_grace ||
+          @vec.dabs(l.z) > @physics.court_half_len + @physics.line_grace {
+          return
+        }
+      None => return
+    }
+  }
+  let ph = ms.human
+  @ffi.host_contact(
+    self.host,
+    "MISS",
+    0.0,
+    @shots.miss_note(
+      ph.pos_x, ph.pos_z, b.px, b.pz, b.vx, b.vz, ph.stats,
+      reach_mul=human_reach_mul(ms),
+    ),
+    -1,
+  )
 }
 
 // Auto-fire while charging if the ball is in reach but about to escape: it has
@@ -1644,6 +1836,13 @@ fn Game::handle_match_input(self : Game) -> Unit {
   }
   let shot = str_to_shot(@ffi.host_shot_key(h))
   let touch_shot = @ffi.host_was_pressed(h, "TouchShot")
+  if ms.point_state == PointOver && walls_on() {
+    let pressed = shot is Some(_) || touch_shot || @ffi.host_was_pressed(h, "Enter")
+    if pressed {
+      self.skip_pause(ms)
+    }
+    return // the press is used up
+  }
   if ms.point_state == PreServe && server(ms) == @rules.P {
     // any shot-select key (Z/X/C/V) — or the mobile shot button — tosses
     match shot {
@@ -1658,6 +1857,33 @@ fn Game::handle_match_input(self : Game) -> Unit {
   }
   // Rally strokes use the hold-to-charge model handled in fixed_update
   // (update_human_charge), not an edge-triggered press here.
+}
+
+///|
+/// The human wants to go on: ends the pause after a point or a fault, once there
+/// has been time to see what happened. The last point of a match keeps its pause,
+/// so that a quick tap does not also dismiss the statistics.
+fn Game::skip_pause(self : Game, ms : MatchState) -> Unit {
+  if ms.serve_again {
+    if ms.state_timer >= fault_skip_after {
+      self.serve_again(ms)
+    }
+  } else if ms.m.winner is None && ms.state_timer >= point_skip_after {
+    self.next_point(ms)
+  }
+}
+
+///|
+/// A replay was shown: it counts as the pause after the point.
+pub fn replay_shown() -> Unit {
+  let self = g()
+  match self.ms {
+    Some(ms) =>
+      if ms.point_state == PointOver {
+        ms.state_timer = @vec.dmax(ms.state_timer, point_over_dur)
+      }
+    None => ()
+  }
 }
 
 // ---------------- fixed update ----------------
@@ -1815,11 +2041,13 @@ pub fn fixed_update(dt : Double) -> Unit {
         ms, @rules.P, ph.swing_type, aim_x, aim_depth, power_mul~,
         perfect_eligible=(!ph.swing_no_perfect), charge_cc~,
         can_wait=ph.swing_t + dt < swing_contact_t + swing_window,
+        held_too_long=ph.swing_no_perfect,
       ) {
       ph.contact_done = true
     } else if ph.swing_t >= swing_contact_t + swing_window {
       ph.contact_done = true
       ph.whiff_cd = whiff_cd_dur // released/swung out of reach -> brief cooldown
+      self.show_miss(ms)
     }
   }
   let pc = ms.cpu
@@ -1916,6 +2144,22 @@ pub fn fixed_update(dt : Double) -> Unit {
 }
 
 ///|
+/// One step of the live or dead ball, walls included.
+fn Game::fly(self : Game, ms : MatchState, dt : Double) -> Unit {
+  ignore(self)
+  let b = ms.ball
+  let prev_x = b.px
+  let prev_z = b.pz
+  @physics.step_ball(b, dt, ms.surface, ms.events)
+  if walls_on() {
+    @physics.hit_walls(b, prev_x, prev_z, ms.events)
+    if @physics.beyond_walls(b) && @physics.caught_in_stands(b) {
+      b.active = false
+    }
+  }
+}
+
+///|
 fn Game::rally_step(self : Game, ms : MatchState, dt : Double) -> Unit {
   let b = ms.ball
   if !b.active {
@@ -1923,25 +2167,37 @@ fn Game::rally_step(self : Game, ms : MatchState, dt : Double) -> Unit {
   }
   ms.events.clear()
   let in_speed = @vec.hypot3(b.vx, b.vy, b.vz) // before the net takes the pace off
-  @physics.step_ball(b, dt, ms.surface, ms.events)
+  self.fly(ms, dt)
   for e in ms.events {
     match e {
       @physics.Net(tape) => {
         @ffi.host_sfx_net(self.host, in_speed, tape, b.px)
         if ms.rally_phase == Serve {
           ms.serve_net_touched = true
+        } else if tape {
+          @ffi.host_crowd_gasp(self.host)
         }
         ms.ball_stamp = ms.ball_stamp + 1
         if ms.rally_phase != Over {
-          match @physics.predict_landing(b, ms.surface) {
-            Some(l) => @ffi.host_show_landing(self.host, l.x, l.z)
-            None => ()
-          }
+          self.mark_landing(ms)
         }
       }
       @physics.Bounce(px, py, pz, speed) => {
         ignore(py)
         self.process_bounce(ms, px, pz, speed)
+        if ms.point_state != Rally {
+          break
+        }
+      }
+      @physics.Wall(x, y, z, speed) => {
+        @ffi.host_wall_hit(self.host, speed, x, y, z)
+        self.ball_dead(ms)
+        if ms.point_state != Rally {
+          break
+        }
+      }
+      @physics.Cleared => {
+        self.ball_dead(ms)
         if ms.point_state != Rally {
           break
         }
@@ -1986,7 +2242,7 @@ fn Game::point_over_step(self : Game, ms : MatchState, dt : Double) -> Unit {
   if b.active {
     ms.events.clear()
     let in_speed = @vec.hypot3(b.vx, b.vy, b.vz)
-    @physics.step_ball(b, dt, ms.surface, ms.events)
+    self.fly(ms, dt)
     for e in ms.events {
       match e {
         @physics.Bounce(bx, _, bz, speed) =>
@@ -1998,6 +2254,9 @@ fn Game::point_over_step(self : Game, ms : MatchState, dt : Double) -> Unit {
           if in_speed > 2.0 {
             @ffi.host_sfx_net(self.host, in_speed, tape, b.px)
           }
+        @physics.Wall(x, y, z, speed) =>
+          @ffi.host_wall_hit(self.host, speed, x, y, z)
+        @physics.Cleared => ()
       }
     }
     let sp = @vec.hypot3(b.vx, b.vy, b.vz)
@@ -2006,6 +2265,12 @@ fn Game::point_over_step(self : Game, ms : MatchState, dt : Double) -> Unit {
     }
   }
   ms.state_timer = ms.state_timer + dt
+  if ms.serve_again {
+    if ms.state_timer >= fault_fly_dur {
+      self.serve_again(ms)
+    }
+    return
+  }
   if ms.state_timer >= point_over_dur {
     match ms.m.winner {
       Some(w) => {
@@ -2045,17 +2310,7 @@ fn time_to_contact(ms : MatchState) -> Double? {
 
 ///|
 fn recommend_shot_type(ms : MatchState) -> @shots.ShotType? {
-  if !ms.has_sweet {
-    return None
-  }
-  let y = ms.sweet_y
-  if y < 0.6 {
-    Some(Slice)
-  } else if y > 1.3 {
-    Some(Flat)
-  } else {
-    Some(Topspin)
-  }
+  if ms.has_sweet { ms.advice } else { None }
 }
 
 ///|
@@ -2077,11 +2332,27 @@ pub fn frame_update(dt : Double) -> Unit {
   @ffi.host_camera_update(h, dt, self.camera_mode())
 
   // reach zone colour + alert
-  let h_reach = ms.human.reach * human_reach_mul(ms)
+  // a ball that can be smashed, with the flat shot chosen, is within reach from
+  // further away, and is shown so
+  let flat_chosen = if ms.human.charging {
+    ms.human.charge_type == Flat
+  } else {
+    self.touch_stroke_type() == Flat
+  }
+  let extra = if flat_chosen &&
+    b.active &&
+    b.pz > 0.0 &&
+    ms.rally_phase == Live &&
+    ms.last_hit_by == Some(@rules.C) {
+    @shots.reach_extra(Flat, b.py, b.pz, @rules.P)
+  } else {
+    0.0
+  }
+  let h_reach = ms.human.reach * human_reach_mul(ms) + extra
   let in_reach = b.active &&
     @vec.hypot2(b.px - ms.human.pos_x, b.pz - ms.human.pos_z) <= h_reach &&
     b.py <= 1.15 + h_reach
-  @ffi.host_reach_color(h, in_reach)
+  @ffi.host_reach_color(h, in_reach, extra)
   if in_reach && !ms.was_in_reach {
     @ffi.host_sfx(h, "sfxReachAlert")
   }

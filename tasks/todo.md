@@ -453,3 +453,22 @@ Plan: /home/ryo/.claude/plans/3d-1-mighty-ember.md
   people first, then resolution only. If nothing helps (30 Hz display), it goes back up.
 - No growth in geometries, textures or programs over repeated matches.
 - The game logic was not touched.
+
+## Rally feel: walls, racket sound, exhilaration, presence, playability
+
+Design, review findings, numbers and what was not checked: `design_docs/rally-feel.md`.
+
+- [x] Design document, reviewed by two agents before the code was written
+- [x] Walls behind and beside the court, with a thud as loud as the ball is fast
+- [x] Racket sound: crack, ring, echo from the stands, quality audible
+- [x] Contact note, shorter waits, skippable replays, better suggested shot
+- [x] Phone: drop shot, suggested shot, landscape and portrait layout, pause in the background
+- [x] ACE, pace of your own shot, camera kick, streak by speed, crowd that hushes and roars
+- [x] Difficulty and rendering load compared before and after
+- [x] Finished code read by a third agent, findings fixed
+
+### Review
+
+- `run_match.mjs` set the wrong setup rows, so all 27 CPU goldens were easy matches. Corrected and
+  regenerated (they are now on hard). The surface and character names in the files no longer make a
+  difference, so there are three distinct matches among them.

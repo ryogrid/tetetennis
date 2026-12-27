@@ -197,7 +197,7 @@ fn play_ball(
     for e in ev {
       match e {
         @physics.Bounce(_, _, pz, _) => if pz < 0.0 { cpu_bounces = cpu_bounces + 1 }
-        @physics.Net(_) => ()
+        _ => ()
       }
     }
     if cpu_bounces >= 2 {

@@ -22,8 +22,29 @@ pub extern "js" fn host_sfx_hit(
   x : Double,
   z : Double,
   jammed : Bool,
+  quality : Double,
 ) -> Unit =
-  "(h,s,t,x,z,j)=>h.audio.sfxHit(s,t,x,z,j)"
+  "(h,s,t,x,z,j,q)=>h.audio.sfxHit(s,t,x,z,j,q)"
+
+///|
+// Ball into a wall at (x, y, z), `speed` = how fast it went into it (m/s).
+pub extern "js" fn host_wall_hit(
+  h : Host,
+  speed : Double,
+  x : Double,
+  y : Double,
+  z : Double,
+) -> Unit =
+  "(h,s,x,y,z)=>h.onWallHit(s,x,y,z)"
+
+///|
+// Something worth a gasp happened in a rally; the audio decides if one comes.
+pub extern "js" fn host_crowd_gasp(h : Host) -> Unit = "(h)=>h.audio.crowdGasp()"
+
+///|
+// The stands fall quiet for a point (true) or are free to talk again (false).
+pub extern "js" fn host_crowd_hush(h : Host, on : Bool) -> Unit =
+  "(h,on)=>h.audio.crowdHush(on)"
 
 ///|
 pub extern "js" fn host_sfx_bounce(h : Host, speed : Double, surface : String, x : Double, z : Double) -> Unit =
@@ -171,15 +192,16 @@ pub extern "js" fn host_celebrate(h : Host, side : Int, kind : String) -> Unit =
 
 ///|
 pub extern "js" fn host_start_swing(h : Host, side : Int, ty : String, fh : Bool, motion : String) -> Unit =
-  "(h,s,t,fh,m)=>h.render.startSwing(s,t,fh,m)"
+  "(h,s,t,fh,m)=>{h.render.startSwing(s,t,fh,m);h.onSwing(s,t)}"
 
 ///|
 pub extern "js" fn host_serve_anim(h : Host, side : Int, on : Bool) -> Unit =
   "(h,s,on)=>h.render.serveAnim(s,on)"
 
 ///|
-pub extern "js" fn host_reach_color(h : Host, in_reach : Bool) -> Unit =
-  "(h,r)=>h.render.setReachColor(r)"
+// extra = how much further (m) the reach goes right now, for a smash.
+pub extern "js" fn host_reach_color(h : Host, in_reach : Bool, extra : Double) -> Unit =
+  "(h,r,e)=>h.render.setReachColor(r,e)"
 
 ///|
 pub extern "js" fn host_open_court(
@@ -300,12 +322,19 @@ pub extern "js" fn host_serve_speed_toast(h : Host, kmh : Double) -> Unit =
 // serve type + speed combined (shown when the user serves)
 ///|
 pub extern "js" fn host_serve_info(h : Host, ty : String, kmh : Double) -> Unit =
-  "(h,t,k)=>h.ui.serveInfo(t,k)"
+  "(h,t,k)=>{h.ui.serveInfo(t,k);h.input.haptic(80)}"
 
-// hitting-point quality 0..100 (non-serve hits), shown on the left
+// The human's stroke: its name and pace, a word on what cost the contact most
+// ("" = nothing) and the hitting-point quality 0..100 (-1 = nothing was hit).
 ///|
-pub extern "js" fn host_hit_quality(h : Host, q : Int) -> Unit =
-  "(h,q)=>{h.ui.hitQuality(q);h.input.haptic(q)}"
+pub extern "js" fn host_contact(
+  h : Host,
+  label : String,
+  kmh : Double,
+  note : String,
+  q : Int,
+) -> Unit =
+  "(h,l,k,n,q)=>{h.ui.contact(l,k,n,q);if(q>=0)h.onContact(k,q)}"
 
 ///|
 pub extern "js" fn host_set_recommended_shot(h : Host, ty : String) -> Unit =
@@ -366,7 +395,7 @@ pub extern "js" fn host_shot_held(h : Host) -> String = "(h)=>h.input.shotHeld()
 pub extern "js" fn host_is_down(h : Host, code : String) -> Bool =
   "(h,c)=>h.input.isDown(c)"
 
-// Touch-selected shot types (mobile F/T/S picker): "flat" | "topspin" | "slice".
+// Touch-selected shot types (mobile D/F/T/S picker): "drop" | "flat" | "topspin" | "slice".
 // Serve and stroke are remembered independently on the JS side.
 ///|
 pub extern "js" fn host_touch_stroke(h : Host) -> String =

@@ -65,7 +65,7 @@ fn fire_and_bounce(
     for e in ev {
       match e {
         Bounce(_, _, _, _) => bounced_now = true
-        Net(_) => ()
+        _ => ()
       }
     }
     if bounced_now && !has_bounce {
@@ -121,7 +121,7 @@ fn drop_apex(h0 : Double, surface : Surface) -> Double {
     for e in ev {
       match e {
         Bounce(_, _, _, _) => bounced_now = true
-        Net(_) => ()
+        _ => ()
       }
     }
     if bounced_now {
@@ -359,4 +359,78 @@ test "trajectory sampling: ordered, both phases, bounce time matches landing" {
   }
   assert_true(ordered && pre > 5 && post > 5)
   assert_true(traj.has_bounce && @vec.dabs(traj.bounce_t - landing.t) < 0.05)
+}
+
+///|
+/// A ball about to reach the far wall at (x, y) with this velocity and spin.
+fn at_far_wall(y : Double, vx : Double, vy : Double, vz : Double, sx : Double) -> Ball {
+  let b = make_ball()
+  b.py = y
+  b.pz = -(wall_z - ball_r) - 0.01
+  b.vx = vx
+  b.vy = vy
+  b.vz = vz
+  b.sx = sx
+  b
+}
+
+///|
+test "wall: gives back less speed the harder it is hit, and keeps the ball inside" {
+  let mut last = 1.0
+  for v in [5.0, 10.0, 20.0, 30.0] {
+    let b = at_far_wall(1.0, 0.0, 0.0, -v, 0.0)
+    let ev : Array[Event] = []
+    hit_walls(b, 0.0, -18.0, ev)
+    assert_eq(ev.length(), 1)
+    let back = b.vz / v
+    assert_true(back > 0.35 && back < 0.65 && back <= last)
+    assert_true(!beyond_walls(b))
+    last = back
+  }
+  assert_true(last < 0.5)
+}
+
+///|
+test "wall: friction slows the glancing ball, topspin climbs, backspin drops" {
+  // travelling to -z: topspin has sx < 0
+  let glance = at_far_wall(1.0, 6.0, 0.0, -15.0, 0.0)
+  hit_walls(glance, 0.0, -18.0, [])
+  assert_true(glance.vx > 0.0 && glance.vx < 6.0)
+  let top = at_far_wall(1.0, 0.0, 0.0, -15.0, -250.0)
+  hit_walls(top, 0.0, -18.0, [])
+  let back = at_far_wall(1.0, 0.0, 0.0, -15.0, 250.0)
+  hit_walls(back, 0.0, -18.0, [])
+  assert_true(top.vy > 1.0 && back.vy < -1.0)
+  // friction can only take energy out
+  let energy = (b : Ball) => 0.5 * (b.vx * b.vx + b.vy * b.vy + b.vz * b.vz) +
+    ball_r * ball_r / 3.0 * (b.sx * b.sx + b.sy * b.sy + b.sz * b.sz)
+  assert_true(energy(top) < 0.5 * 225.0 + ball_r * ball_r / 3.0 * 62500.0)
+}
+
+///|
+test "wall: over the top is reported once and ends in the seats" {
+  let b = at_far_wall(3.4, 0.0, 2.0, -20.0, 0.0)
+  let ev : Array[Event] = []
+  hit_walls(b, 0.0, -18.0, ev)
+  assert_true(ev.length() == 1 && (match ev[0] { Cleared => true; _ => false }))
+  let mut steps = 0
+  while !caught_in_stands(b) && steps < 2000 {
+    let px = b.px
+    let pz = b.pz
+    ev.clear()
+    step_ball(b, dt, surface_hard, ev)
+    hit_walls(b, px, pz, ev)
+    assert_eq(ev.length(), 0)
+    steps = steps + 1
+  }
+  assert_true(steps > 0 && steps < 2000 && b.py > wall_h_back)
+}
+
+///|
+test "wall: a corner sends the ball back from both sides" {
+  let b = at_far_wall(0.8, 12.0, 0.0, -12.0, 0.0)
+  b.px = wall_x
+  let ev : Array[Event] = []
+  hit_walls(b, 9.9, -18.0, ev)
+  assert_true(ev.length() == 2 && b.vx < 0.0 && b.vz > 0.0 && !beyond_walls(b))
 }

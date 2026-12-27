@@ -130,34 +130,39 @@ export const SHOT_TYPES = Object.keys(SHOTS);
 const STRING_MODES = [[1, 0.85], [1.59, 0.85], [2.14, 0.7], [2.3, 0.6], [2.92, 0.6], [3.6, 0.5], [4.6, 0.4]];
 
 /**
- * Ball on racket. `power` 0..1; `mishit` = caught on the frame. `recording` is
- * an optional real racket hit at the same sample rate: its first strike is laid
- * over the synthesis, which adds the weight, the spin and the variation.
+ * Ball on racket: a crack, then the string bed ringing over the thump of the
+ * frame. `power` 0..1; `mishit` = caught on the frame. `recording` is an
+ * optional real racket hit at the same sample rate: its first strike is laid
+ * over the synthesis, which adds the crack, the ring and the variation.
  */
 export function renderHit(type, power, { sr, seed = 1, mishit = false, recording = null }) {
   const rng = makeRng(seed);
   const s = SHOTS[type] || SHOTS.flat;
-  const out = new Float32Array(samplesFor(0.3, sr));
+  const out = new Float32Array(samplesFor(0.42, sr));
   const vary = (d) => 1 + (rng() - 0.5) * 2 * d;
-  const push = contact(lerp(0.00034, 0.00016, power), sr);
+  const push = contact(lerp(0.00034, 0.00015, power), sr);
+  const clean = 1 - s.brush * 0.45; // brushing across the ball dulls crack and ring
 
-  const f0 = 590 * s.pitch * vary(0.035);
-  const strings = mishit ? 0.25 : 1;
+  const f0 = 590 * s.pitch * vary(0.03);
+  const strings = (mishit ? 0.25 : 1.4 * clean) * lerp(0.92, 1, power);
+  const tau = mishit ? 0.02 : lerp(0.036, 0.05, power) * lerp(0.75, 1, clean);
   for (const [ratio, amp] of STRING_MODES) {
-    ring(out, push, f0 * ratio * vary(0.012), 0.021 / ratio ** 0.55, amp * strings * vary(0.25), sr);
+    ring(out, push, f0 * ratio * vary(0.012), tau / ratio ** 0.6, amp * strings * vary(0.25), sr);
   }
   // hoop and shaft: bending of the frame, felt as the weight of the hit
   const frame = (mishit ? 0.9 : 0.42 * s.body) * lerp(0.7, 1.1, power);
   ring(out, push, 152 * vary(0.04), 0.03, frame * (mishit ? 0.45 : 1), sr);
-  ring(out, push, 418 * vary(0.03), 0.018, frame * 0.5, sr);
+  ring(out, push, 410 * vary(0.03), 0.018, frame * 0.5, sr);
   if (mishit) {
     ring(out, push, 870 * vary(0.05), 0.02, 1.4, sr);
     ring(out, push, 1490 * vary(0.05), 0.013, 2.2, sr);
     ring(out, push, 2380 * vary(0.05), 0.008, 3.2, sr);
   }
-  // the crack of felt meeting strings, brighter the harder the hit
-  burst(out, { tau: 0.0028, lo: 900, hi: lerp(4500, 11000, power), amp: lerp(0.24, 0.7, power) * (mishit ? 1.2 : 1) }, rng, sr);
-  burst(out, { at: 0.002, tau: 0.012, lo: 2500, hi: 9000, amp: lerp(0.03, 0.07, power) }, rng, sr);
+  // the crack of felt meeting strings: over in 2 ms, brighter the harder the hit
+  const crack = mishit ? 0.8 : clean;
+  burst(out, { tau: 0.0016, lo: 1800, hi: lerp(5000, 9000, power), amp: lerp(0.3, 1.35, power) * crack }, rng, sr);
+  burst(out, { tau: 0.0035, lo: 900, hi: lerp(4000, 8000, power), amp: lerp(0.18, 0.4, power) }, rng, sr);
+  burst(out, { at: 0.002, tau: 0.012, lo: 2500, hi: 9000, amp: lerp(0.03, 0.06, power) }, rng, sr);
   if (s.brush > 0 && !mishit) {
     burst(out, { attack: 0.003, hold: 0.002, tau: 0.009, lo: 1800, hi: 7000, amp: 0.16 * s.brush }, rng, sr);
   }
@@ -168,20 +173,24 @@ export function renderHit(type, power, { sr, seed = 1, mishit = false, recording
     const rate = s.pitch * vary(0.03) * (mishit ? 0.86 : 1);
     const take = samplesFor(0.058, sr); // a second knock follows 70 ms in: leave it out
     const real = new Float32Array(out.length);
-    let m = 1e-6;
     for (let i = 0; i < real.length; i++) {
       const p = start + i * rate;
       const j = Math.floor(p);
       if (j + 1 >= recording.length || i * rate >= take) break;
       const left = (take - i * rate) / take;
       real[i] = lerp(recording[j], recording[j + 1], p - j) * Math.min(1, left * 2.5);
-      m = Math.max(m, Math.abs(real[i]));
     }
-    // a touch shot does not excite the highs the recording has
+    // a touch shot does not excite the highs the recording has, and its boom
+    // would cover the ring
     if (mishit) filter(real, 'low', 1600, 0.7, sr);
-    else filter(real, 'low', lerp(4200, 15000, power), 0.7, sr);
-    const g = (mishit ? 0.35 : 0.85) / m;
-    for (let i = 0; i < out.length; i++) out[i] = out[i] * 0.6 + real[i] * g;
+    else {
+      filter(real, 'low', lerp(4200, 15000, power), 0.7, sr);
+      filter(real, 'high', 260, 0.7, sr);
+    }
+    let m = 1e-6;
+    for (const v of real) m = Math.max(m, Math.abs(v));
+    const g = (mishit ? 0.35 : 0.5) / m;
+    for (let i = 0; i < out.length; i++) out[i] = out[i] * 0.75 + real[i] * g;
   }
   return finish(out, 1, sr);
 }
@@ -220,6 +229,38 @@ export function renderBounce(surface, power, { sr, seed = 1 }) {
     burst(out, { at: 0.002, attack: 0.005, tau: 0.022, lo: 700, hi: 4000, amp: 0.05 * power }, rng, sr);
   }
   return finish(out, 1, sr);
+}
+
+/** Energy every wall sound is brought to, so that the gain alone sets the loudness. */
+const WALL_ENERGY = 0.0055; // mean square over its first 0.1 s
+
+/**
+ * Ball into the padded wall behind the players: a "don". The board's own modes
+ * are low; the body modes and the slap of the felt carry it on small speakers.
+ */
+export function renderWall(power, { sr, seed = 1 }) {
+  const rng = makeRng(seed);
+  const vary = (d) => 1 + (rng() - 0.5) * 2 * d;
+  const out = new Float32Array(samplesFor(0.55, sr));
+  const push = contact(lerp(0.0007, 0.0004, power), sr);
+  for (const [f, tau, amp] of [
+    [74, 0.08, 0.65], [112, 0.07, 0.85], [168, 0.06, 0.95], // the board
+    [252, 0.05, 1.25], [378, 0.042, 1.6], [524, 0.035, 2.4], [760, 0.022, 2.3], // what is behind it
+  ]) ring(out, push, f * vary(0.04), tau * vary(0.1), amp * vary(0.1), sr);
+  burst(out, { attack: 0.0012, tau: 0.007, lo: 350, hi: lerp(1500, 2600, power), amp: lerp(0.4, 0.62, power) }, rng, sr);
+  burst(out, { at: 0.006, attack: 0.01, tau: 0.045, lo: 120, hi: 700, amp: 0.07 }, rng, sr); // panels rattling after
+  finish(out, 1, sr);
+  const n = samplesFor(0.1, sr);
+  let e = 0;
+  for (let i = 0; i < n; i++) e += out[i] * out[i];
+  const g = Math.sqrt(WALL_ENERGY / (e / n));
+  for (let i = 0; i < out.length; i++) out[i] *= g;
+  return out;
+}
+
+/** Loudness of a wall hit at `v` m/s straight into it. */
+export function wallGain(v) {
+  return v < 1 ? 0 : 0.06 + 0.95 * Math.min(1, v / 28) ** 1.15;
 }
 
 /**
@@ -558,23 +599,31 @@ export function* renderMurmur({ sr, seed = 1, sec = 7 }) {
   return finishStereo(loop[0], loop[1], 1);
 }
 
-/** Impulse response of an open court with stands: a few slaps, a short dark tail. */
-export function renderCourtEcho({ sr, seed = 1 }) {
+/**
+ * Impulse response of the stadium for a sound at one end of the court, heard
+ * from behind the near baseline. The delays follow from the walls: a hit at the
+ * near end comes back from the wall behind, the sides, the far wall and the far
+ * stand; one at the far end already passed them on its way.
+ */
+export function renderCourtEcho({ sr, seed = 1, far = false }) {
+  const slaps = far
+    ? [[0.02, 0.8], [0.033, 0.7], [0.036, 0.6], [0.062, 0.35]]
+    : [[0.035, 0.8], [0.06, 0.6], [0.078, 0.45], [0.185, 0.6], [0.21, 0.4]];
   const rng = makeRng(seed);
   const out = [];
   for (let c = 0; c < 2; c++) {
-    const x = new Float32Array(samplesFor(1.0, sr));
+    const x = new Float32Array(samplesFor(1.3, sr));
     let y = 0;
     for (let i = 0; i < x.length; i++) {
       const t = i / sr;
-      const open = Math.exp(-t * 5); // the tail loses its highs as it dies
-      y += (rng() * 2 - 1 - y) * lerp(0.08, 0.55, open);
-      x[i] = t < 0.03 ? 0 : y * Math.exp(-t / 0.17) * 0.5 * Math.min(1, (t - 0.03) / 0.05);
+      const open = Math.exp(-t * 4); // the tail loses its highs as it dies
+      y += (rng() * 2 - 1 - y) * lerp(0.08, 0.6, open);
+      // 60 dB down after 1.4 s
+      x[i] = t < 0.02 ? 0 : y * Math.exp(-t / 0.2) * 0.42 * Math.min(1, (t - 0.02) / 0.05);
     }
-    for (const at of [0.034, 0.052, 0.071, 0.094, 0.128]) { // back wall, stands, far wall
-      const s = samplesFor(at * (0.95 + rng() * 0.1), sr);
-      const g = 0.75 * Math.exp(-at / 0.09);
-      for (let i = 0; i < 40 && s + i < x.length; i++) x[s + i] += (rng() * 2 - 1) * g * Math.exp(-i / 10);
+    for (const [at, g] of slaps) {
+      const s = samplesFor(at * (0.97 + rng() * 0.06), sr);
+      for (let i = 0; i < 60 && s + i < x.length; i++) x[s + i] += (rng() * 2 - 1) * g * 1.5 * Math.exp(-i / 11);
     }
     let e = 0;
     for (const v of x) e += v * v;
