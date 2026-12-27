@@ -185,3 +185,79 @@ test "a habit is noticed and covered" {
   let (x, _) = waiting_spot(ai, 3.0)
   assert_true(x < neutral - 0.3)
 }
+
+///|
+fn player(level : String, play : Play) -> Ai {
+  create_ai(@shots.characters[4], level, play~)
+}
+
+///|
+test "a playing style changes the decisions, not the player" {
+  for level in ["easy", "normal", "hard"] {
+    let usual = ace(level)
+    assert_true(usual.play == AllRounder)
+    for play in plays {
+      let ai = player(level, play)
+      assert_true(ai.stats.spd == usual.stats.spd && ai.stats.ctl == usual.stats.ctl)
+      assert_true(ai.stats.net == usual.stats.net && ai.stats.srv == usual.stats.srv)
+      assert_true(ai.diff.speed_mul == usual.diff.speed_mul)
+      assert_true(ai.diff.pos_err == usual.diff.pos_err && ai.diff.react == usual.diff.react)
+      assert_true(ai.diff.serve_q == usual.diff.serve_q)
+    }
+  }
+}
+
+///|
+test "the serve-and-volleyer hits its first serve flat and always comes in behind it" {
+  let rng = @rng.Gauss::new(31)
+  for level in ["easy", "normal", "hard"] {
+    let ai = player(level, ServeVolleyer)
+    let mut second_rush = 0
+    for i = 0; i < 200; i = i + 1 {
+      begin_point(ai, 0.2, 0, rng)
+      assert_true(choose_serve(ai, false, i % 2 == 0, rng).type_ is ServeFlat)
+      assert_true(ai.at_net)
+      begin_point(ai, 0.2, 0, rng)
+      ignore(choose_serve(ai, true, i % 2 == 0, rng))
+      if ai.at_net {
+        second_rush = second_rush + 1
+      }
+    }
+    assert_true(second_rush > 60 && second_rush < 140)
+  }
+}
+
+///|
+// How often the CPU follows a ball to the net, struck `depth` m from it.
+fn approaches(play : Play, depth : Double) -> Int {
+  let ai = player("normal", play)
+  let rng = @rng.Gauss::new(17)
+  let mut n = 0
+  for i = 0; i < 300; i = i + 1 {
+    begin_point(ai, 0.2, 0, rng)
+    ignore(i)
+    let look : Look = { ..easy_look(1.0), z: -depth }
+    if choose_stroke(ai, ctx_for(0.0, 12.5, 0.0), look, rng).follow {
+      n = n + 1
+    }
+  }
+  n
+}
+
+///|
+test "the baseliner never plans to come in; the others do, each in its way" {
+  for depth in [4.0, 8.0, 11.0, 13.0] {
+    assert_eq(approaches(Baseliner, depth), 0)
+  }
+  let rng = @rng.Gauss::new(5)
+  let ai = player("hard", Baseliner)
+  for i = 0; i < 200; i = i + 1 {
+    begin_point(ai, 0.2, 0, rng)
+    ignore(choose_serve(ai, false, i % 2 == 0, rng))
+    assert_true(!ai.at_net)
+  }
+  let chance = approaches(AllRounder, 8.0)
+  assert_true(chance > 60 && chance < 240)
+  assert_true(approaches(ServeVolleyer, 8.0) > chance)
+  assert_true(approaches(ServeVolleyer, 10.5) > approaches(AllRounder, 10.5))
+}

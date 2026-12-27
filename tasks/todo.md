@@ -472,3 +472,35 @@ Design, review findings, numbers and what was not checked: `design_docs/rally-fe
 - `run_match.mjs` set the wrong setup rows, so all 27 CPU goldens were easy matches. Corrected and
   regenerated (they are now on hard). The surface and character names in the files no longer make a
   difference, so there are three distinct matches among them.
+
+## CPU playing styles
+
+- [x] Baseliner, all-rounder (default) and serve-and-volleyer on the setup screen
+- [x] Only decisions differ; a test compares stats, speed, errors and serve quality
+- [x] All-rounder identical to the CPU before (all goldens and 300 scripted matches unchanged)
+- [x] Styles compared on every level
+- [x] Setup screen checked on a desktop and a phone layout; START fits again on a landscape phone
+
+### Review
+
+Scripted human, 100 matches of 240 s per cell; points won by the CPU are +-1.3-1.9 points (95 %).
+
+| | | points with the CPU at the net | first serve flat | points won by the CPU |
+|---|---|---|---|---|
+| Easy | Baseliner | 0.1 % | 68 % | 20.3 % |
+| | All-rounder | 1.2 % | 66 % | 20.8 % |
+| | Serve & Volley | 53 % | 100 % | 16.0 % |
+| Normal | Baseliner | 0.6 % | 64 % | 64.4 % |
+| | All-rounder | 7.2 % | 63 % | 64.3 % |
+| | Serve & Volley | 47 % | 100 % | 67.3 % |
+| Hard | Baseliner | 1.1 % | 62 % | 75.9 % |
+| | All-rounder | 14 % | 64 % | 73.6 % |
+| | Serve & Volley | 50 % | 100 % | 78.2 % |
+
+- Against an all-rounder CPU of the same level (easy / normal / hard) the baseliner won 50 / 48 / 47 %
+  of the points, the serve-and-volleyer 51 / 52 / 54 %.
+- Behind a first serve that came back, the serve-and-volleyer reached the net in 100 / 100 / 81 % of the
+  points; the rest ended before it got there.
+- Coming in on every ball it had time for, the serve-and-volleyer won about 8 points more than the
+  others on normal and hard. It now comes in on attacking balls only, which leaves 3-5.
+- The baseliner is at the net in a few points because it ran down a short ball there.

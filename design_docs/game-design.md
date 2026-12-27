@@ -348,6 +348,11 @@ The CPU is **never** eased by Assist.
 - **Net rush**: on a short, slow ball (`should_rush_net`), behind an approach shot, or now
   and then behind its first serve, the AI comes in, waits at `z = -4.6` and **volleys**:
   near the net `sample_hit_points` also offers it the ball before the bounce.
+- **Playing style** (`Play` in `logic/ai/tactics.mbt`, chosen on the setup screen): the baseliner
+  never rushes and volleys only when a short ball has left it at the net; the all-rounder is the
+  net rush described above; the serve-and-volleyer hits every first serve flat, follows it in, does
+  so behind about half of its second serves, and approaches on every attacking ball inside 11 m.
+  Stats, speed, errors and reactions are the same for all three.
 - **Waiting** (`waiting_spot`): it covers the angles from your side of the court, leans
   towards your favourite reply, drops back after a scramble, and at lower levels recovers
   only part of the way.

@@ -100,6 +100,7 @@ enum AppState {
 enum RowKind {
   Mode
   Difficulty
+  CpuStyle
   Games
   Assist
   Feed
@@ -268,6 +269,7 @@ struct Game {
   sel_player : Int
   sel_opp : Int
   mut sel_difficulty : Int
+  mut sel_play : Int // CPU playing style: index into @ai.plays
   mut sel_games : Int // games to win the set
   mut is_practice : Bool // home-screen mode: false = MATCH, true = PRACTICE
   mut prac_feed : Int // practice: 0 stroke, 1 serve
@@ -424,7 +426,7 @@ fn names_c() -> String {
 // ---------------- menu navigation ----------------
 
 // The ordered list of rows shown on the setup screen for the current mode.
-// MATCH: mode + assist + difficulty + games.
+// MATCH: mode + assist + difficulty + CPU style + games.
 // PRACTICE: mode + assist + feed + shot (+ depth, stroke feeds only).
 ///|
 fn Game::setup_rows(self : Game) -> Array[RowKind] {
@@ -438,7 +440,7 @@ fn Game::setup_rows(self : Game) -> Array[RowKind] {
       [Mode, Assist, Feed, Shot]
     }
   } else {
-    [Mode, Assist, Difficulty, Games]
+    [Mode, Assist, Difficulty, CpuStyle, Games]
   }
 }
 
@@ -450,6 +452,7 @@ fn Game::show_setup(self : Game) -> Unit {
     self.setup_row,
     2,
     self.sel_difficulty,
+    self.sel_play,
     games_idx_of(self.sel_games),
     assist_idx(),
     self.prac_feed,
@@ -473,6 +476,7 @@ fn Game::setup_change(self : Game, dir : Int) -> Unit {
       }
     }
     Difficulty => self.sel_difficulty = (self.sel_difficulty + dir + 3) % 3
+    CpuStyle => self.sel_play = (self.sel_play + dir + 3) % 3
     Games => {
       let i = (games_idx_of(self.sel_games) + dir + 3) % 3
       self.sel_games = games_options[i]
@@ -516,6 +520,7 @@ fn Game::setup_set(self : Game, row : Int, val : Int) -> Unit {
       }
     }
     Difficulty => if val >= 0 && val < 3 { self.sel_difficulty = val }
+    CpuStyle => if val >= 0 && val < @ai.plays.length() { self.sel_play = val }
     Games => if val >= 0 && val < games_options.length() { self.sel_games = games_options[val] }
     Assist =>
       if val >= 0 && val < 3 {
@@ -650,8 +655,11 @@ fn Game::start_match(self : Game) -> Unit {
   let surface = @physics.surface_by_id(surface_id)
   let char_p = @shots.characters[self.sel_player]
   let char_c = @shots.characters[self.sel_opp]
-  let ai = @ai.create_ai(char_c, @ai.difficulties[self.sel_difficulty].id)
-  // autotune CPU-vs-CPU: side P gets its own AI and the AI speed multiplier
+  let ai = @ai.create_ai(
+    char_c, @ai.difficulties[self.sel_difficulty].id, play=@ai.plays[self.sel_play],
+  )
+  // autotune CPU-vs-CPU: side P gets its own AI (always an all-rounder, so that a
+  // style can be measured against it) and the AI speed multiplier
   let ai_p : @ai.Ai? = if self.cpu_vs_cpu && !self.is_practice {
     @assist.set_assist_level(Off)
     Some(@ai.create_ai(char_p, @ai.difficulties[self.sel_difficulty].id))
@@ -2497,6 +2505,7 @@ pub fn game_init(host : @ffi.Host, seed : Int) -> Unit {
     sel_player: 4,
     sel_opp: 4,
     sel_difficulty: 1,
+    sel_play: 1, // all-rounder
     sel_games: 6,
     is_practice: false,
     prac_feed: 0,

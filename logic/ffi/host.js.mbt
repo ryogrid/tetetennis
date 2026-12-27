@@ -241,13 +241,14 @@ pub extern "js" fn host_show_setup(
   row : Int,
   surface : Int,
   difficulty : Int,
+  play : Int,
   games_idx : Int,
   assist : Int,
   feed : Int,
   shot : Int,
   depth : Int,
 ) -> Unit =
-  "(h,p,r,su,d,g,a,f,sh,de)=>h.ui.showSetup(p,r,su,d,g,a,f,sh,de)"
+  "(h,p,r,su,d,pl,g,a,f,sh,de)=>h.ui.showSetup(p,r,su,d,pl,g,a,f,sh,de)"
 
 // Screen 2: pick your player + opponent. `sel` is the focused section
 // (0 = you, 1 = opponent); player/opp are the chosen character indices.

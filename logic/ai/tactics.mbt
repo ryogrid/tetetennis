@@ -43,6 +43,31 @@ pub fn skill_by_id(id : String) -> Skill {
 }
 
 ///|
+/// The kind of match the CPU wants to play. It decides when it comes to the net
+/// and how it starts its service points; strokes, feet and errors are the same.
+pub(all) enum Play {
+  Baseliner // trades strokes from the baseline and goes back there after a short ball
+  AllRounder // comes in when the rally offers a chance, now and then behind a serve
+  ServeVolleyer // flat first serve and straight to the net
+} derive(Eq)
+
+///|
+/// In the order of the setup screen.
+pub let plays : Array[Play] = [Baseliner, AllRounder, ServeVolleyer]
+
+///|
+// How often the serve-and-volleyer also comes in behind its second serve.
+let second_serve_rush : Double = 0.5
+
+///|
+// How deep an attacking ball (metres from the net) the serve-and-volleyer comes in on.
+let approach_depth_sv : Double = 11.0
+
+///|
+// Once on its way in, only a ball deeper than this turns the serve-and-volleyer back.
+let turn_back_depth : Double = 9.0
+
+///|
 // Where a planned ball goes, relative to the rally.
 enum Way {
   Cross // the long diagonal: safe, and it opens the court
@@ -87,7 +112,7 @@ let patterns : Array[Array[Step]] = [
     { types: [Drop], way: Line, deep: false, follow: false },
     { types: [Lob, Topspin], way: Switch, deep: true, follow: false },
   ],
-  // approach the weak wing and finish at the net
+  // approach the weak wing and finish at the net (last: the baseliner leaves it out)
   [
     { types: [Topspin, Slice], way: Weak, deep: true, follow: false },
     { types: [Slice, Flat], way: Weak, deep: true, follow: true },
@@ -377,8 +402,9 @@ fn sign_of(x : Double) -> Double {
 ///|
 // Any combination may come up, but one that works on a wing is likelier the
 // surer the CPU is that a wing is weak.
-fn pick_pattern(weak : Double, rng : @rng.Gauss) -> Int {
-  let any = fn() { (rng.uniform() * patterns.length().to_double()).to_int() }
+fn pick_pattern(weak : Double, play : Play, rng : @rng.Gauss) -> Int {
+  let n = if play == Baseliner { patterns.length() - 1 } else { patterns.length() }
+  let any = fn() { (rng.uniform() * n.to_double()).to_int() }
   let first = any()
   let on_wing = patterns[first].iter().any(fn(s) { s.way is Weak })
   if on_wing || rng.uniform() > @vec.dabs(weak) * 1.5 {
@@ -457,7 +483,7 @@ fn choose_stroke(ai : Ai, ctx : AiCtx, look : Look, rng : @rng.Gauss) -> StrokeP
   }
   if m.pattern < 0 && phase != Defend && phase != AtNet && !human_in &&
     rng.uniform() < sk.plan {
-    m.pattern = pick_pattern(weak, rng)
+    m.pattern = pick_pattern(weak, ai.play, rng)
     m.step = 0
   }
   let step : Step? = if m.pattern >= 0 { Some(patterns[m.pattern][m.step]) } else { None }
@@ -602,8 +628,9 @@ fn choose_stroke(ai : Ai, ctx : AiCtx, look : Look, rng : @rng.Gauss) -> StrokeP
     _ => 0.0
   }
   // follow a good approach in
+  let from = if ai.play == ServeVolleyer { approach_depth_sv } else { 9.5 }
   let approach = phase == Attack &&
-    @vec.dabs(look.z) < 9.5 &&
+    @vec.dabs(look.z) < from &&
     pick.aim_depth >= 0.0 &&
     pick.type_ != Drop &&
     pick.type_ != Lob
@@ -611,9 +638,14 @@ fn choose_stroke(ai : Ai, ctx : AiCtx, look : Look, rng : @rng.Gauss) -> StrokeP
     Some(s) => s.follow
     None => false
   }
-  let follow = phase == AtNet ||
-    planned ||
-    (approach && rng.uniform() < sk.net_play * (0.4 + ai.stats.net / 100.0))
+  let follow = match ai.play {
+    Baseliner => false
+    AllRounder =>
+      phase == AtNet ||
+      planned ||
+      (approach && rng.uniform() < sk.net_play * (0.4 + ai.stats.net / 100.0))
+    ServeVolleyer => phase == AtNet || ai.at_net || planned || approach
+  }
   { ..pick, charge, follow, tx: pick_x, scramble: phase == Defend }
 }
 
@@ -684,7 +716,9 @@ pub fn choose_serve(ai : Ai, is_second : Bool, deuce : Bool, rng : @rng.Gauss) -
   let r = rng.uniform()
   let slice_p = (if ai.style == "slicer" { 0.38 } else if ai.style == "server" { 0.24 } else { 0.22 }) +
     m.like_slice
-  let type_ : @shots.ServeType = if is_second {
+  let type_ : @shots.ServeType = if ai.play == ServeVolleyer && !is_second {
+    ServeFlat
+  } else if is_second {
     // a second serve has to go in; good players still change its shape
     if r < 0.32 * sk.sense {
       ServeSlice
@@ -747,10 +781,15 @@ pub fn choose_serve(ai : Ai, is_second : Bool, deuce : Bool, rng : @rng.Gauss) -
     base - off + 0.18 * rng.uniform() * (0.5 + ai.stats.ctl / 200.0),
     0.4, 0.98,
   )
-  // serve and volley, as a surprise
-  let rush = !is_second &&
-    preset != Body &&
-    rng.uniform() < 0.30 * sk.net_play * ai.stats.net / 100.0
+  let rush = match ai.play {
+    Baseliner => false
+    // serve and volley, as a surprise
+    AllRounder =>
+      !is_second &&
+      preset != Body &&
+      rng.uniform() < 0.30 * sk.net_play * ai.stats.net / 100.0
+    ServeVolleyer => !is_second || rng.uniform() < second_serve_rush
+  }
   ai.at_net = rush
   m.left_x = 0.0
   m.back_foot = false

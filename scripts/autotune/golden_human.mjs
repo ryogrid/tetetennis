@@ -66,7 +66,8 @@ function run() {
   logic.menuCmd('set', 0, 0); // MATCH
   logic.menuCmd('set', 1, 1); // Assist = On
   logic.menuCmd('set', 2, 1); // normal difficulty
-  logic.menuCmd('set', 3, 2); // games = 6
+  logic.menuCmd('set', 3, 1); // CPU style: all-rounder
+  logic.menuCmd('set', 4, 2); // games = 6
   logic.menuCmd('go', 0, 0);
   logic.menuCmd('you', 4, 0);
   logic.menuCmd('opp', 1, 0);

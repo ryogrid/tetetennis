@@ -43,8 +43,12 @@ manifest icons live in `public/` (the generator script lives on the
 
 The home screen offers two modes:
 
-- **Match** — a scored singles set against the CPU. Choose the difficulty, set
-  length, and assist level, then start.
+- **Match** — a scored singles set against the CPU. Choose the difficulty, the
+  CPU's playing style, set length, and assist level, then start. The style changes what
+  the CPU decides, not how well it runs or hits:
+  - **Baseliner** trades strokes from the baseline and never comes in by choice.
+  - **All-Rounder** (default) comes to the net when it sees a chance.
+  - **Serve & Volley** hits its first serve flat and dashes to the net behind it.
 - **Practice** — the CPU acts as a ball machine: it feeds you balls on your terms and
   **no points are counted**, so you can groove a return. You choose whether it
   feeds a **stroke or a serve**, the **shot type**
