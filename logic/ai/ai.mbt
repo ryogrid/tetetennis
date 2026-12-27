@@ -86,6 +86,7 @@ pub fn difficulty_by_id(id : String) -> Difficulty {
 pub(all) struct Ai {
   stats : @shots.Stats
   style : String
+  play : Play
   diff : Difficulty
   skill : Skill
   mind : Mind
@@ -122,7 +123,11 @@ pub(all) struct Ai {
 }
 
 ///|
-pub fn create_ai(character : @shots.Character, difficulty_id : String) -> Ai {
+pub fn create_ai(
+  character : @shots.Character,
+  difficulty_id : String,
+  play~ : Play = AllRounder,
+) -> Ai {
   // Snapshot the difficulty preset with the autotune skill scales applied
   // (all default 1.0 -> the snapshot equals the preset bit-for-bit). setParam
   // always precedes start_match, so the snapshot sees the final values.
@@ -141,6 +146,7 @@ pub fn create_ai(character : @shots.Character, difficulty_id : String) -> Ai {
   {
     stats: character.stats,
     style: character.style,
+    play,
     diff: d,
     skill: skill_by_id(difficulty_id),
     mind: new_mind(),
@@ -436,8 +442,14 @@ pub fn update_ai(ai : Ai, ctx : AiCtx, rng : @rng.Gauss) -> AiMove {
         None => ai.landing_out = false
       }
     }
-    // near the net it looks for a volley too
-    let volley = !ctx.bounced && @vec.dabs(ctx.cpu_z) < 8.5
+    // near the net it looks for a volley too; one who stays back only when a
+    // short ball has left it there, one who is rushing in already on the way
+    let volley = !ctx.bounced &&
+      (match ai.play {
+        Baseliner => @vec.dabs(ctx.cpu_z) < 6.0
+        AllRounder => @vec.dabs(ctx.cpu_z) < 8.5
+        ServeVolleyer => ai.at_net || @vec.dabs(ctx.cpu_z) < 8.5
+      })
     let pick = if ai.landing_out {
       None
     } else {
@@ -459,7 +471,14 @@ pub fn update_ai(ai : Ai, ctx : AiCtx, rng : @rng.Gauss) -> AiMove {
         ai.has_pred = true
         let pace = @vec.hypot3(ball.vx, ball.vy, ball.vz)
         // decide whether to rush the net on this (short, slow) chance ball
-        ai.at_net = air || should_rush_net(ai.stats.net, ai.pred_z, pace)
+        ai.at_net = match ai.play {
+          Baseliner => false
+          AllRounder => air || should_rush_net(ai.stats.net, ai.pred_z, pace)
+          ServeVolleyer =>
+            air ||
+            should_rush_net(ai.stats.net, ai.pred_z, pace) ||
+            (ai.at_net && @vec.dabs(ai.pred_z) < turn_back_depth)
+        }
         // a good player changes its mind when the opponent moves
         if ai.has_plan &&
           plan_outdated(ai, ctx.human_x, ctx.human_z) &&

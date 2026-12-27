@@ -24,7 +24,8 @@ const SURFACES = { clay: 0, grass: 1, hard: 2 };
 const DIFFICULTIES = { easy: 0, normal: 1, hard: 2 };
 const GAMES = { 2: 0, 4: 1, 6: 2 };
 // Rows of the setup screen in MATCH mode; must follow Game::setup_rows.
-const MATCH_ROWS = { mode: 0, assist: 1, difficulty: 2, games: 3 };
+const MATCH_ROWS = { mode: 0, assist: 1, difficulty: 2, style: 3, games: 4 };
+const CPU_STYLES = { baseliner: 0, 'all-rounder': 1, 'serve-volley': 2 }; // side C; P is an all-rounder
 
 let logic;
 try {
@@ -85,6 +86,7 @@ function runMatch(m, params, maxSteps) {
   logic.menuCmd('set', MATCH_ROWS.mode, 0); // MATCH (never rely on the default)
   logic.menuCmd('set', MATCH_ROWS.assist, 0); // Off
   logic.menuCmd('set', MATCH_ROWS.difficulty, DIFFICULTIES[m.difficulty]);
+  logic.menuCmd('set', MATCH_ROWS.style, CPU_STYLES[m.cpu_style ?? 'all-rounder']);
   logic.menuCmd('set', MATCH_ROWS.games, GAMES[m.games]);
   logic.menuCmd('go', 0, 0);
   logic.menuCmd('you', m.you, 0);
@@ -108,6 +110,7 @@ function validateMatch(m, i) {
   if (!Number.isInteger(m.seed)) fail('seed must be an integer');
   if (!(m.surface in SURFACES)) fail(`surface must be one of ${Object.keys(SURFACES)}`);
   if (!(m.difficulty in DIFFICULTIES)) fail(`difficulty must be one of ${Object.keys(DIFFICULTIES)}`);
+  if (m.cpu_style != null && !(m.cpu_style in CPU_STYLES)) fail(`cpu_style must be one of ${Object.keys(CPU_STYLES)}`);
   if (!(String(m.games) in GAMES)) fail('games must be 2, 4 or 6');
   if (!Number.isInteger(m.you) || m.you < 0 || m.you > 4) fail('you must be 0..4');
   if (!Number.isInteger(m.opp) || m.opp < 0 || m.opp > 4) fail('opp must be 0..4');

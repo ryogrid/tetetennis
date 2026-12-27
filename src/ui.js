@@ -15,6 +15,13 @@ const DIFFICULTIES = [
   { id: 'hard', name: 'Hard', desc: 'Sharp anticipation, big serves, few gifts.' },
 ];
 
+// How the CPU plays, at any difficulty (order: Play in logic/ai/tactics.mbt).
+const CPU_STYLES = [
+  { id: 'baseliner', name: 'Baseliner', desc: 'Trades strokes from the baseline all day.' },
+  { id: 'allrounder', name: 'All-Rounder', desc: 'Comes to the net when it sees a chance.' },
+  { id: 'servevolley', name: 'Serve & Volley', desc: 'Flat first serve, then a dash to the net.' },
+];
+
 // Player-side assist axis (order: off, on). From old game.js.
 const ASSIST_OPTIONS = [
   { id: 'off',  name: 'Off',  desc: 'Classic challenge. No player-side help.' },
@@ -444,6 +451,8 @@ body.reduced-motion #scoreboard .sb-pop, body.reduced-motion #scoreboard .sb-fla
   background:rgba(80,230,120,.12); border:1px solid rgba(80,230,120,.5); color:#50e678; font:600 12px sans-serif; letter-spacing:1px; }
 .practice-badge i { width:7px; height:7px; border-radius:50%; background:#50e678; }
 @media (pointer: coarse) { .setup-wrap { flex-direction:column; align-items:center; } .court-preview { padding-top:0; } .sbar, .sbar-head { width:92vw; } }
+/* a phone held sideways is low: START matters more than the picture */
+@media (pointer: coarse) and (orientation: landscape) { .court-preview { display:none; } }
 /* title screen (option b) */
 .title-screen { position:absolute; inset:0; display:flex; flex-direction:column;
   align-items:center; justify-content:center; gap:16px; overflow:hidden;
@@ -861,7 +870,7 @@ export function createUI({ onVirtualKey, onMoveAxis, onSelectShot, settings, onS
       `</div>`;
   }
 
-  function showSetup(isPractice, row, surface, difficulty, gamesIdx, assist, feed, shot, depth) {
+  function showSetup(isPractice, row, surface, difficulty, cpuStyle, gamesIdx, assist, feed, shot, depth) {
     els.menu.style.display = 'flex';
     els.menu.dataset.screen = 'setup';
     // Rows common to both modes come first in the same order (MODE, ASSIST) so
@@ -880,7 +889,8 @@ export function createUI({ onVirtualKey, onMoveAxis, onSelectShot, settings, onS
       }
     } else {
       rows.push(optRow('DIFFICULTY', 2, row, DIFFICULTIES, difficulty, isDesktop));
-      rows.push(optRow('GAMES', 3, row, GAMES_OPTIONS, gamesIdx, isDesktop));
+      rows.push(optRow('CPU STYLE', 3, row, CPU_STYLES, cpuStyle, isDesktop));
+      rows.push(optRow('GAMES', 4, row, GAMES_OPTIONS, gamesIdx, isDesktop));
     }
     const nav = isDesktop
       ? '&uarr;/&darr; row &middot; &larr;/&rarr; or click an option &middot; Enter &rarr; start'
