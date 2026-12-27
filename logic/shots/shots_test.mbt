@@ -1379,3 +1379,87 @@ test "a left-hander's slice serve is the mirror image" {
     }
   }
 }
+
+// ------------------------------------------------------------------------ lob
+
+// A lob from the baseline by the human: the mean height it goes up to, the mean
+// depth it lands at (from the net), and how many of the 40 land in. `off` moves
+// the ball away from the ideal hitting point (m).
+///|
+fn chosen_lob(charge : Double, off : Double, aim_depth : Double) -> (Double, Double, Int) {
+  @assist.set_assist_level(On)
+  let g = @rng.Gauss::new(77)
+  let mut peak = 0.0
+  let mut depth = 0.0
+  let mut good = 0
+  for i = 0; i < 40; i = i + 1 {
+    ignore(i)
+    let r = compute_stroke(
+      0.0, 12.0, 0.65 + off, 0.95, 11.8, 0.0, -2.0, 14.0, test_stats, Lob, 0.0,
+      aim_depth, @rules.P, g,
+      power_mul=1.0 + 0.5 * charge,
+      charge_cc=charge,
+    )
+    match r {
+      Some(s) => {
+        let b = @physics.make_ball()
+        b.px = 0.65 + off
+        b.py = 0.95
+        b.pz = 11.8
+        b.vx = s.vx
+        b.vy = s.vy
+        b.vz = s.vz
+        b.sx = s.sx
+        b.sy = s.sy
+        b.sz = s.sz
+        b.activate()
+        let ev : Array[@physics.Event] = []
+        let mut top = 0.0
+        while ev.length() == 0 {
+          @physics.step_ball(b, 1.0 / 240.0, @physics.surface_hard, ev)
+          top = @vec.dmax(top, b.py)
+        }
+        peak = peak + top
+        depth = depth - b.pz
+        if b.pz < 0.0 &&
+          b.pz > -@physics.court_half_len &&
+          @vec.dabs(b.px) < @physics.court_half_width {
+          good = good + 1
+        }
+      }
+      None => ()
+    }
+  }
+  @assist.set_assist_level(Off)
+  (peak / 40.0, depth / 40.0, good)
+}
+
+///|
+test "charging a lob sends it higher and deeper, and it stays in" {
+  let (h0, d0, in0) = chosen_lob(0.0, 0.0, 0.0)
+  let (h1, d1, _) = chosen_lob(0.5, 0.0, 0.0)
+  let (h2, d2, in2) = chosen_lob(1.0, 0.0, 0.0)
+  assert_true(h0 > 4.3 && h0 < 5.3)
+  assert_true(h1 > h0 + 0.8 && h2 > h1 + 0.8 && h2 < 8.0)
+  assert_true(d1 > d0 && d2 > d1)
+  assert_true(in0 >= 36 && in2 >= 34)
+}
+
+///|
+test "a badly timed lob comes up short of what was asked" {
+  let (clean, clean_depth, _) = chosen_lob(1.0, 0.0, 0.0)
+  let (off, off_depth, _) = chosen_lob(1.0, 0.95, 0.0)
+  let (worse, worse_depth, _) = chosen_lob(1.0, 1.2, 0.0)
+  assert_true(off < clean - 0.4)
+  assert_true(worse < off - 1.0)
+  assert_true(off_depth < clean_depth - 0.4)
+  assert_true(worse_depth < off_depth - 1.0)
+}
+
+///|
+test "the direction keys move a lob deeper and shorter" {
+  let (_, deep, _) = chosen_lob(0.0, 0.0, 1.0)
+  let (_, mid, _) = chosen_lob(0.0, 0.0, 0.0)
+  let (_, short, _) = chosen_lob(0.0, 0.0, -1.0)
+  assert_true(deep > mid + 0.5 && mid > short + 2.0)
+}

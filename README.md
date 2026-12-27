@@ -65,7 +65,7 @@ The home screen offers two modes:
 | Action | Keys |
 |---|---|
 | Move | Arrow keys — you strafe facing forward; diagonals combine (e.g. up+left); movement has real acceleration and braking |
-| Stroke | Press Z/J (flat), X/K (topspin), C/L (slice), V (drop) to hit — **no charge needed for a solid shot**. **Hold** to charge for extra pace (a bonus on top), and release in the sweet spot for a **Perfect Hit**. Longer charge = more power with no downside |
+| Stroke | Press Z/J (flat), X/K (topspin), C/L (slice), V (drop), S (lob) to hit — **no charge needed for a solid shot**. **Hold** to charge for extra pace (a bonus on top), and release in the sweet spot for a **Perfect Hit**. Longer charge = more power with no downside |
 | Serve | Space to toss, then Z/X/C (flat / kick / slice) when the **power meter** is in the green band; overpowering it is fast but wild |
 | Aim | hold a direction **at the moment you release** — works for strokes and serves (left/right = sides, up = deep, down = short) |
 | Camera | **B** toggles between the default behind-the-player view and a high **bird's-eye** view from above and behind you |
@@ -84,8 +84,8 @@ with both hands):
     to centre when you let go. Hold a direction while swinging to aim.
   - **Right thumb** — one **SHOT** button (bottom-right): it tosses and serves,
     and hits your strokes during a rally. **Hold** it to charge and **release** to
-    hit. Pick the shot above it (DROP / FLAT / TOP / SLICE); a dot marks the suggested one,
-    and DROP is used once and then goes back to the shot before.
+    hit. Pick the shot above it (LOB / DROP / FLAT / TOP / SLICE); a dot marks the suggested one,
+    and LOB and DROP are used once and then go back to the shot before.
   - **Top-right**: `🎥` toggles the camera view (same as the **B** key),
     `⌨` / `🎮` toggles the on-screen controls on/off (the choice is
     remembered), `✕` quits to the menu.
@@ -147,8 +147,11 @@ with both hands):
   spin); it stays low and robs the bounce of pace, especially on grass.
 - **Drop** — the slowest stroke: a backspin touch that floats just over the net
   and dies short, to pull a baseline-hugging opponent forward.
-- **Lob** (automatic) — when you're stretched out of position you'll loft a
-  defensive lob instead of a normal stroke. Against a net-rusher the CPU lobs too.
+- **Lob** — over the head of an opponent at the net, or to win time. A clean one goes
+  up about 4.4 m, and the longer you charge the higher and deeper it goes (about 7 m at
+  full charge). Badly timed, it comes up low and short, where it can be put away. When
+  you're stretched out of position any other stroke but a slice turns into a defensive
+  lob by itself. Against a net-rusher the CPU lobs too.
 
 Holding a stroke **charges** it (more power, plus shot-specific extras: topspin
 gains a sharp short-angle attack, slice digs deeper). A **Perfect Hit** (release

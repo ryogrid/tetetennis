@@ -112,8 +112,8 @@ multiplier and a launch-angle band `(speed_mul, θ_min°, θ_max°)`:
 | **Lob** | 1.00 | 28°–55° | high, deep defensive ball |
 | **Drop** | — | 26°–50° | slowest; a backspin touch that floats just over the net and dies short, to pull a baseline-hugger forward |
 
-The human selects **Flat / Topspin / Slice / Drop** directly. **Lob is not directly
-selectable**: it is auto-substituted as a forced defensive ball when the player is
+The human selects **Flat / Topspin / Slice / Drop / Lob** directly. A lob is also
+auto-substituted as a forced defensive ball when the player is
 *stretched* (reaching at the edge of range) and not already slicing
 (`shots.mbt`, `cq.stretched && typ != Slice → Lob`). The CPU may also produce lobs.
 
@@ -131,7 +131,7 @@ Rally strokes are **hold-to-charge** (`logic/game/game.js.mbt:update_human_charg
 `src/input.js`):
 
 - **Keyboard**: move with the Arrow keys; **hold** **Z/J = Flat, X/K = Topspin,
-  C/L = Slice, V = Drop** to build charge, and **release** to swing; **Space** tosses/serves.
+  C/L = Slice, V = Drop, S = Lob** to build charge, and **release** to swing; **Space** tosses/serves.
 - **Touch**: an analog thumbstick (left) to move; **hold** the single **SHOT** button
   (right) to charge and release to hit — the shot type is chosen **at random** at the
   start of each charge.
@@ -165,6 +165,11 @@ amplify each shot's identity (`shots.mbt`):
   (≥1 m), angled (aiming sideways), and not jammed (incoming `< 22 m/s`): the landing is
   pulled toward the service line by up to `5.5·cc m` (floored at 4 m from the net) and the
   ball is driven lower and faster — a sharp dipping winner.
+- **Lob** (chosen by the human) — the height asked for is `lob_height + lob_height_charge·cc`
+  (5 to 8 m; drag takes about a tenth off) and the target moves up to `lob_depth_charge = 1.4 m`
+  deeper. Contact quality decides how much of that comes off (`lob_apex`): a poor contact leaves
+  the ball at `lob_height_poor = 3.2 m`, `lob_depth_poor = 5.5 m` past the net. At full stretch it is
+  never lower than the forced lob. The CPU's lobs keep their fixed arc.
 - **Slice** — backspin ×`(1 + 0.6·cc)` and the target extends up to `2·cc m` deeper toward
   the baseline, pinning the opponent back.
 

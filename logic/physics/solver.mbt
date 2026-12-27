@@ -507,7 +507,8 @@ fn solve_control(
 // Solve a shot. Uses solve_drive when the theta band includes downward angles
 // (flat/smash), otherwise solve_control (topspin/slice/lob/drop). A drive given a
 // `long_tol` adds topspin up to `spin_max_rad_s`, then gives up pace, rather than
-// land further than that past its target.
+// land further than that past its target. `apex` sets how high (m) a control shot
+// goes, in place of the height that follows from the theta band.
 ///|
 pub fn solve_shot(
   from_x~ : Double,
@@ -524,6 +525,7 @@ pub fn solve_shot(
   long_tol~ : Double? = None,
   spin_max_rad_s~ : Double = 0.0,
   margin~ : Double? = None,
+  apex~ : Double? = None,
 ) -> Shot {
   // solve_drive (speed-priority): flat/smash — speed matters, depth varies
   // solve_control (landing-priority): topspin, slice, lob, drop, serves
@@ -544,7 +546,10 @@ pub fn solve_shot(
   }
 
   // apex for control shots
-  let apex = @vec.dmax(1.8, @vec.dmin(5.0, 1.8 + (theta_max_deg - 10.0) * 0.07))
+  let apex = match apex {
+    Some(a) => a
+    None => @vec.dmax(1.8, @vec.dmin(5.0, 1.8 + (theta_max_deg - 10.0) * 0.07))
+  }
 
   if is_drive {
     match long_tol {
