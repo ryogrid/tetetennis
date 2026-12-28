@@ -591,30 +591,35 @@ export function createAnimator({ metrics: m, side, reach, serveContactHeight }) 
 
   function celebratePose(pose) {
     const { t, kind } = st.celebrate;
-    const w = smooth(0, 0.18, t) * (1 - smooth(1.3, 1.7, t));
-    const pump = Math.abs(Math.sin(t * 7)) * 0.09;
-    const big = kind === 'big';
+    const take = (to, w) => {
+      for (const ch of Object.keys(to)) pose[ch] = CHANNELS[ch] === 1 ? lerp(pose[ch], to[ch], w) : mix(pose[ch], to[ch], w);
+    };
     if (kind === 'down') { // the point is lost: head and shoulders drop, the racket hangs
-      const d = smooth(0, 0.45, t) * (1 - smooth(1.6, 2.1, t));
       const sag = Math.sin(t * 2.2) * 0.012;
-      const low = {
+      take({
         pel: [0.02, -0.05 + sag, 0.03], prot: [0, 0.1, 0.02], crot: [0.06, 0.34, 0.03],
         lh: [-0.3, 0.74 + sag, -0.1], le: [-0.6, -0.2, 0.7], rh: [0.33, 0.72 + sag, -0.08],
         rd: [0.12, -0.72, -0.62], rn: [-0.95, 0, 0], re: [0.6, -0.2, 0.75], grip: 0, lr: 0,
-      };
-      for (const ch of Object.keys(low)) pose[ch] = CHANNELS[ch] === 1 ? lerp(pose[ch], low[ch], d) : mix(pose[ch], low[ch], d);
+      }, smooth(0, 0.45, t) * (1 - smooth(1.6, 2.1, t)));
       return;
     }
-    const a = big ? {
-      pel: [0, -0.03, 0], prot: [0.1, -0.08, 0], crot: [0.05, -0.16, 0],
-      lh: [-0.36, 1.98 + pump, -0.12], le: [-0.8, 0.1, 0.4], rh: [0.36, 1.9 + pump, -0.1],
-      rd: [0.1, 0.95, -0.2], rn: [-0.9, 0, -0.4], re: [0.8, 0.1, 0.4], grip: 0, lr: 0,
-    } : {
-      pel: [0, -0.12, 0.02], prot: [-0.15, 0.2, 0], crot: [-0.15, 0.1, 0],
-      lh: [-0.16, 1.3 - pump, -0.36], le: [-0.7, -0.6, 0.2], rh: [0.34, 0.92, -0.18],
-      rd: [0.1, -0.2, -0.95], rn: [-0.95, 0, 0], re: [0.6, -0.4, 0.7], grip: 0, lr: 0,
-    };
-    for (const ch of Object.keys(a)) pose[ch] = CHANNELS[ch] === 1 ? lerp(pose[ch], a[ch], w) : mix(pose[ch], a[ch], w);
+    // A fist pump of the right arm: the fist goes up in front of the shoulder and the
+    // elbow pulls it down hard, twice, or three times and from higher up for a game.
+    // The body tightens with every pull; the left arm just hangs, and the racket points
+    // away from the face.
+    const big = kind === 'big';
+    let up = smooth(0.02, 0.2, t); // 1 = fist raised, 0 = pulled down
+    for (const at of big ? [0.24, 0.62, 1.0] : [0.24, 0.62]) {
+      if (t > at) up = 1 - smooth(at, at + 0.11, t) + 0.8 * smooth(at + 0.17, at + 0.34, t) * (at < (big ? 1 : 0.62));
+    }
+    const pull = (1 - up) * smooth(0.1, 0.24, t);
+    const high = big ? 0.28 : 0.2;
+    take({
+      pel: [0.01, -0.03 - 0.07 * pull, 0], prot: [0.08, 0.06 + 0.05 * pull, 0], crot: [0.16, -0.04 + 0.16 * pull, -0.02],
+      rh: [0.33 + 0.05 * up, 1.2 + high * up, -0.27 - 0.05 * up], re: [0.25, -0.7, 1 - 0.5 * up],
+      rd: [0.62 + 0.1 * pull, 0.75 - 0.3 * pull, -0.2 - 0.25 * pull], rn: [-0.9, 0, -0.35],
+      lh: [-0.3, 0.8 - 0.03 * pull, -0.06], le: [-0.5, -0.2, 0.8], grip: 0, lr: 0,
+    }, smooth(0, 0.18, t) * (1 - smooth(1.35, 1.7, t)));
   }
 
   // --------------------------------------------------------------------- feet
@@ -1064,7 +1069,7 @@ export function createAnimator({ metrics: m, side, reach, serveContactHeight }) 
   function solveHead(T, dt) {
     const base = add(T.chest, qRot(T.qChest, sub(bind.neck.p, bind.chest.p)));
     let at = null;
-    if (st.celebrate && st.celebrate.kind === 'down') at = [0.1, 0, -2.2];
+    if (st.celebrate) at = st.celebrate.kind === 'down' ? [0.1, 0, -2.2] : [0, 1.75, -12]; // the head goes with the mood
     else if (st.waiting > 0 && st.bouncing) at = scale(st.bouncing, 1);
     else if (st.gazeHold) {
       at = toLocal(st.gazeHold.at);

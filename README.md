@@ -108,8 +108,7 @@ with both hands):
 
 - The camera sits behind and above your player, facing the court. You wear green, the CPU red.
 - The first match of a visit opens with a short look round the stadium; any key or tap skips it.
-- After a game, an ace or a long rally that you win, the picture may cut to the winner, and big points are
-  replayed in slow motion. Both can be turned off in the settings (⚙).
+- Big points are replayed in slow motion. This can be turned off in the settings (⚙).
 - **Yellow ring** — where the incoming ball will land.
 - **Trajectory dots** — the incoming ball's predicted path from just before
   the bounce: yellow dots down to the bounce, cyan dots for the arc after

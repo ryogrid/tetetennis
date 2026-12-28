@@ -47,7 +47,7 @@ const prefersReduced = window.matchMedia
   && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 const IMM_DEFAULTS = {
   lightMood: 'day', crowd: 1, grunts: true, footsteps: true, haptics: true, replays: true,
-  closeUps: true, reducedMotion: false, captions: false, postfx: false, detail: 'auto',
+  reducedMotion: false, captions: false, postfx: false, detail: 'auto',
 };
 function loadImmSettings() {
   // reduced-motion defaults to the OS preference unless the user has chosen
@@ -99,7 +99,6 @@ const audio = createAudio();
 const input = createInput(audio.initAudio);
 
 let replaysEnabled = true; // instant replays on notable points (immersion 04 §4.1)
-let closeUpsEnabled = true; // a look at the winner after some points
 let reducedMotion = false; // accessibility: suppress cinematics (immersion 07 §7.4)
 let captionsEnabled = false; // captions for audio-only events
 
@@ -126,7 +125,6 @@ function applyImmSetting(key, val) {
       cameraRig.setReducedMotion(val);
       break;
     case 'captions': captionsEnabled = val; break;
-    case 'closeUps': closeUpsEnabled = val; break;
     case 'detail': quality.setMode(val); break;
     case 'postfx': postfxEnabled = val; if (val) ensureComposer(); break;
   }
@@ -279,12 +277,6 @@ const host = {
     try { localStorage.setItem(VIEW_KEY, view); } catch { /* localStorage unavailable */ }
     ui.toast(VIEWS[view], 900);
   },
-  // Will the pause after this point show its winner? Not if its replay does.
-  closeUp(side) {
-    if (!closeUpsEnabled || reducedMotion || willReplay()) return false;
-    cameraRig.setCloseUp(side);
-    return true;
-  },
   // reset replay/highlight state when a fresh match starts
   onMatchStart() {
     highlights = [];
@@ -385,7 +377,6 @@ function pressEscape() {
   input.setVirtualKey('Escape', false);
 }
 
-let cinematic = false; // the picture is on the winner of a point
 let last = performance.now();
 let acc = 0;
 
@@ -449,7 +440,6 @@ function nextClip() {
 function endReplay() {
   const cb = replayState && replayState.onEnd;
   replayState = null;
-  cinematic = false;
   render.setCinematic(false);
   render.breakStreak();
   cameraRig.cut();
@@ -621,10 +611,6 @@ function frame(now) {
   const mode = cameraRig.getMode();
   const behind = render.isActive() && (mode === 'serve' || mode === 'rally');
   render.setHumanTransparent(behind);
-  if ((mode === 'close') !== cinematic) {
-    cinematic = !cinematic;
-    render.setCinematic(cinematic);
-  }
   renderScene();
   minimap.update(
     render.getBall(),

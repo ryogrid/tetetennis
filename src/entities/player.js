@@ -190,7 +190,7 @@ export function createPlayerRig({ side, color, reach, serveContactHeight, scene,
     serveStruck(kind) { animator.serveAs(kind); },
     // hop as the opponent strikes, the universal "ready" move in tennis
     splitStep() { animator.splitStep(); },
-    // between points: 'big' = both arms up, else a small fist pump
+    // between points: a fist pump of the racket arm, 'big' for a game; 'down' = beaten
     celebrate(kind) { animator.celebrateNow(kind || 'point'); },
     settle() { animator.settle(); },
     slide() { animator.slideNow(); },

@@ -197,15 +197,26 @@ for (const kind of ['point', 'big', 'down']) {
     const r = rig(4, 0);
     let fired = 0;
     let shown = 0;
+    const [left, right] = [[9, -9], [9, -9]]; // lowest and highest place of each hand
     run(`Ace ${kind}${name}`, r, {
       from: -0.5, to: 3, ball: flight(spots.ideal, 0.0917),
       event: (t, a) => {
         if (fired === 0 && t >= 0) { fired = 1; if (at) a.startSwing('flat', true, ''); }
         if (fired === 1 && t >= at) { fired = 2; a.celebrateNow(kind); }
-        if (a.state.celebrate) shown = Math.max(shown, a.state.celebrate.t);
+        const c = a.state.celebrate;
+        if (c) shown = Math.max(shown, c.t);
+        if (c && c.t > 0.3 && c.t < 1.3) {
+          for (const [hand, sd] of [[left, 'L'], [right, 'R']]) {
+            const y = a.state.ik.arms[sd].target[1];
+            hand[0] = Math.min(hand[0], y); hand[1] = Math.max(hand[1], y);
+          }
+        }
       },
     });
     if (shown < 1.5) problems.push(`Ace ${kind}${name}: not shown`);
+    // the right fist pumps, the left arm hangs
+    if (kind !== 'down' && right[1] - right[0] < 0.12) problems.push(`Ace ${kind}${name}: the fist hardly moves`);
+    if (left[1] > 1 || left[1] - left[0] > 0.1) problems.push(`Ace ${kind}${name}: the left hand is at ${left.map((v) => v.toFixed(2)).join('-')} m`);
   }
 }
 
