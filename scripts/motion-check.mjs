@@ -7,7 +7,8 @@
 // verifies that
 //   - the strings are on the ball at the moment the logic hits it,
 //   - planted feet do not slide and standing feet stay on the court,
-//   - limbs keep their lengths and joints stay inside human limits.
+//   - limbs keep their lengths and joints stay inside human limits,
+//   - a running body goes up and down as one does, without a jerk.
 import { deriveBodyMetrics } from '../src/entities/player/metrics.js';
 import { createAnimator } from '../src/entities/player/animator.js';
 import { CHARACTERS, reachRadius, serveContactHeight } from '../src/characters.js';
@@ -156,6 +157,24 @@ for (let c = 0; c < CHARACTERS.length; c++) {
       return [vx * Math.max(0, s), vz * Math.max(0, s)];
     };
     run(`${who} ${name}`, rig(c, 0), { from: -0.5, to: 3, root: path });
+  }
+  // a steady run: lowest over the foot that carries, highest with both feet off the court
+  for (const [speed, low, high] of [[8, 0.06, 0.1], [6, 0.05, 0.1], [4, 0.035, 0.08]]) {
+    const { a } = rig(c, 0);
+    const label = `${who} run at ${speed} m/s`;
+    const body = [];
+    for (let t = 0; t < 3; t += DT / 4) {
+      a.update(DT / 4, speed * t, 0, null);
+      const { R, L } = a.state.feet;
+      if (t > 1.5) body.push({ y: a.bones.pelvis.p[1], off: R.air && L.air });
+    }
+    const top = body.reduce((p, q) => (q.y > p.y ? q : p));
+    const bottom = body.reduce((p, q) => (q.y < p.y ? q : p));
+    const way = top.y - bottom.y;
+    const jerk = Math.max(...body.slice(1).map((q, i) => Math.abs(q.y - body[i].y)));
+    if (way < low || way > high) problems.push(`${label}: the body moves ${(way * 100).toFixed(1)} cm up and down`);
+    if (!top.off || bottom.off) problems.push(`${label}: highest over a foot or lowest in the air`);
+    if (jerk > 0.006) problems.push(`${label}: the body jumps by ${(jerk * 100).toFixed(1)} cm`);
   }
 }
 
