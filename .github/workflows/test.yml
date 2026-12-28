@@ -29,3 +29,5 @@ jobs:
       # The logic layer compiles to JS and the web app bundles importing it.
       - run: moon build --target js --release
       - run: npm run build
+      # Two copies of the compiled logic play each other over a simulated network.
+      - run: npm run online:check -- 1
