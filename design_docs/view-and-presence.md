@@ -96,7 +96,7 @@ is below the feet (upright: above the toss), and the Hawk-Eye inset under the sc
   1.1 MB for 7 s. Playback blends between rows, so half speed is smooth, and never across a cut. The hits, bounces, net and wall
   are heard again, softer. The camera stands behind one end, off to the side, with both players in the picture, and turns slowly.
   The match reel keeps the three best clips.
-- **P2. A look at the winner.** After a game, an ace, or the player's winner in a rally of 6 or more strokes, the picture cuts to the
+- **P2. A look at the winner** (removed on 2026-12-28 at the owner's wish: the picture now stays with the match). After a game, an ace, or the player's winner in a rally of 6 or more strokes, the picture cuts to the
   winner from 0.7 s after the point to the end of the usual pause. Never twice running, never where a replay follows. The pause does
   not get longer; a press skips it. It has its own setting and is off with reduced motion.
 - **P3. The loser reacts.** Head and shoulders drop, the racket hangs. A stroke still going on is finished first, and all of it ends

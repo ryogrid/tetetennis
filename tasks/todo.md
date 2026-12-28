@@ -581,5 +581,6 @@ Design and results: `design_docs/binaural-sound.md`
 ## Fist pump and face
 
 - [x] The winner pumps the racket arm's fist, twice for a point and three times for a game; the left arm hangs
+- [x] No more cut to the winner after a point (picture, setting and pause rules removed)
 - [x] A face of European build (`src/entities/player/head.js`): smaller eyes with lids, high narrow nose, thin lips, clear jaw and brows
 - [x] `npm run motion:check` also watches both hands of a glad player

@@ -452,12 +452,6 @@ pub extern "js" fn host_load_view(h : Host) -> String = "(h)=>h.loadView?h.loadV
 pub extern "js" fn host_view_changed(h : Host, view : String) -> Unit =
   "(h,v)=>{if(h.viewChanged)h.viewChanged(v)}"
 
-///|
-// A point worth a look at its winner is over. Will the picture cut to them?
-// (settings, or a replay of the same point, may say no)
-pub extern "js" fn host_close_up(h : Host, side : Int) -> Bool =
-  "(h,s)=>h.closeUp?h.closeUp(s):false"
-
 // ---------------- dives ----------------
 
 ///|

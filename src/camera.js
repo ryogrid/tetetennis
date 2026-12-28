@@ -1,9 +1,8 @@
-// The live camera. Three views to choose from, and a cut to the winner of a point:
+// The live camera. Three views to choose from:
 //   court  behind and above the player like a television camera, with a longer lens,
 //          so that both players are large and the court keeps its depth (default)
 //   high   bird's-eye view
 //   eye    at the player's eyes; frames the serve apart (modes 'serve' and 'rally')
-//   close  the winner, while the ball is dead
 // Serving never tracks the toss; the toss is shown on a HUD gauge instead.
 import * as THREE from 'three';
 
@@ -38,16 +37,6 @@ const CAMERA_BACK = 2.5; // meters behind body: far enough to see the full playe
 const SERVICE_LINE = 6.40;
 const EYE_FOV = 70; // also of the high view
 
-// --- close-up of the winner: [aside, ahead, camera height, look height], m
-const CLOSE = [
-  [2.6, 3.4, 1.15, 1.25],
-  [-3.2, 2.6, 1.5, 1.25],
-  [3.4, 1.8, 0.7, 1.3],
-  [-1.6, 4.2, 1.9, 1.15],
-];
-const CLOSE_FOV = 30;
-const SIDE = 9.5; // the side stands begin at 10.1 m
-
 const KICK_ANGLE = 0.022; // rad through the 70 degree lens; about 1 degree at most
 const KICK_DUR = 0.2; // s
 
@@ -64,7 +53,6 @@ export function createCameraRig(camera, renderHost) {
   let tight = 0; // how far the lens has closed in for it
   let backUp = 0; // m
   let calm = false; // reduced motion
-  let close = { side: 0, shot: -1, t: 0 };
 
   function setLens(fov) {
     if (Math.abs(camera.fov - fov) < 0.01) return;
@@ -108,25 +96,6 @@ export function createCameraRig(camera, renderHost) {
     } else wantLook.set(x, 0.9, z - 12);
   }
 
-  /** In front of the winner, drifting a little closer. Leaves the live view's own state alone. */
-  function closeUp(dt, cut) {
-    const p = renderHost.getPlayer(close.side);
-    if (cut) {
-      close.shot = (close.shot + 1 + Math.floor(Math.random() * (CLOSE.length - 1))) % CLOSE.length;
-      close.t = 0;
-    }
-    close.t += dt;
-    const [aside, ahead, h, at] = CLOSE[close.shot];
-    const s = close.side === 0 ? -1 : 1; // the way the player faces
-    const near = min(ahead, Math.abs(p.pos.z) - 0.8); // stay on this side of the net
-    const drift = calm ? 0 : 0.06 * close.t;
-    const x = clamp(p.pos.x + aside * (1 - drift), -SIDE, SIDE);
-    camera.position.set(x, h, p.pos.z + s * near * (1 - drift));
-    camera.lookAt(p.pos.x, at, p.pos.z);
-    // an upright picture shows as much of the player across, not less
-    setLens(atan(max(tan(CLOSE_FOV * RAD / 2), 0.16 / camera.aspect)) / RAD * 2);
-  }
-
   return {
     // x of the target service box center; set when players are placed
     setServeLookX(x) { serveLookX = x; },
@@ -135,15 +104,12 @@ export function createCameraRig(camera, renderHost) {
     kick(strength) { kick = strength; kickT = 0; },
     setTension(v) { tension = clamp(v || 0, 0, 1); },
     setReducedMotion(on) { calm = !!on; },
-    /** Whose close-up comes next: 0 = human, 1 = CPU. */
-    setCloseUp(side) { close = { ...close, side }; },
     /** The next frame starts from where the view wants to be, without a glide. */
     cut() { current = ''; },
 
     update(dt, mode) {
-      const cut = mode !== current && (current === '' || current === 'close' || mode === 'close');
+      const cut = current === '';
       current = mode;
-      if (mode === 'close') { closeUp(dt, cut); return; }
       const player = renderHost.getPlayer(0); // human (side 0, +z)
       let lens = EYE_FOV;
       let aim = null;

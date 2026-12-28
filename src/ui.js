@@ -679,7 +679,6 @@ export function createUI({ onVirtualKey, onMoveAxis, onSelectShot, settings, onS
       { key: 'footsteps', label: 'Footsteps', opts: [[true, 'On'], [false, 'Off']] },
       { key: 'haptics', label: 'Haptics', opts: [[true, 'On'], [false, 'Off']] },
       { key: 'replays', label: 'Replays', opts: [[true, 'On'], [false, 'Off']] },
-      { key: 'closeUps', label: 'Close-ups', opts: [[true, 'On'], [false, 'Off']] },
       { key: 'reducedMotion', label: 'Reduced motion', opts: [[false, 'Off'], [true, 'On']] },
       { key: 'captions', label: 'Captions', opts: [[false, 'Off'], [true, 'On']] },
       { key: 'detail', label: 'Detail', opts: [['auto', 'Auto'], ['high', 'High'], ['low', 'Low']] },

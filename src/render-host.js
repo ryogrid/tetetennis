@@ -191,7 +191,7 @@ export function createRenderHost(scene, audio = null, onFall = () => {}) {
       if (show) { openCourt.position.x = x; openCourt.position.z = z; }
     },
 
-    // A television picture (replay, close-up) shows no playing aids. Only while
+    // A television picture (a replay) shows no playing aids. Only while
     // the ball is dead: the logic sends its markers anew with the next stroke. (immersion 04 §4.1)
     setCinematic(on) {
       if (players[0]) players[0].setAids(!on);

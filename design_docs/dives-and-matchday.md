@@ -107,7 +107,7 @@ The tuning parameter `dives` switches it: 0 off (reports byte-identical to maste
 - **No line judges.** The far wall is where ball and opponent are read, and hard-court tours call the lines electronically now, as this game does.
 - Their heads follow the ball, nobody claps. They use the spectators' shader: one more draw call for the crouching figure; the umpire is one more
   seated spectator, and chair, benches and the dark patches that keep them on the ground are part of the stands' mesh.
-- All in dark blue, so that the ball stays readable in front of them, and at |x| >= 8 m, outside the players' run. A close-up looks from the middle of the court outwards.
+- All in dark blue, so that the ball stays readable in front of them, and at |x| >= 8 m, outside the players' run.
 
 ## 5. M2. Before the serve
 

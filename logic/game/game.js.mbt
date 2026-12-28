@@ -67,18 +67,6 @@ let whiff_cd_dur : Double = 0.25 // cooldown after a release out of reach
 let stiff_dur : Double = 0.35 // post-impact stiffness duration
 
 ///|
-/// A look at the winner starts this long after the point and lasts until the pause ends.
-let close_up_from : Double = 0.7
-
-///|
-/// ... and cannot be skipped for this long, or it would only be a flash.
-let close_up_least : Double = 0.5
-
-///|
-/// Strokes in a rally that make its winner worth a look.
-let close_up_rally : Int = 6
-
-///|
 let stiff_factor : Double = 0.12 // movement multiplier while stiff
 
 ///|
@@ -282,7 +270,6 @@ struct MatchState {
   mut dive_wish : @shots.ShotType? // the stroke pressed for a dive that is about to be possible
   mut dive_way : (Double, Double, Double)? // and which way to run for it
   mut dive_cue : Int // what the screen says about a dive of the human
-  mut close_up : Bool // this pause shows the winner of the point
 }
 
 ///|
@@ -810,7 +797,6 @@ fn Game::start_match(self : Game) -> Unit {
     dive_wish: None,
     dive_way: None,
     dive_cue: 0,
-    close_up: false,
   }
   self.ms = Some(ms)
   self.state = Match
@@ -1515,20 +1501,9 @@ fn Game::point_end(self : Game, ms : MatchState, winner : @rules.Side, call_text
   @ffi.host_point_highlight(
     self.host, side_int(winner), is_break, is_set, is_set, rally_len,
   )
-  // A game, an ace or the winner of a long rally: a look at who won it, if the
-  // host agrees, but never twice running. Of the CPU only when it matters.
-  let ace = end_kind == 0 && rally_len <= 1
-  let worth = is_game ||
-    ace ||
-    (end_kind == 0 && rally_len >= close_up_rally && winner == @rules.P)
-  ms.close_up = worth &&
-    !ms.close_up &&
-    @ffi.host_close_up(self.host, side_int(winner))
-  // the winner celebrates (in the close-up, once that is on), the loser does not
+  // the winner celebrates, the loser does not
   if is_game || end_kind == 0 || rally_len >= 8 {
-    if !ms.close_up {
-      self.celebrate(winner, is_game)
-    }
+    @ffi.host_celebrate(self.host, side_int(winner), if is_game { "big" } else { "point" })
     @ffi.host_celebrate(self.host, side_int(@rules.other(winner)), "down")
   }
   let win_name = names_for(ms, winner)
@@ -1551,11 +1526,6 @@ fn Game::point_end(self : Game, ms : MatchState, winner : @rules.Side, call_text
   }
   ms.serve_number = 1
   self.refresh_score(ms)
-}
-
-///|
-fn Game::celebrate(self : Game, side : @rules.Side, big : Bool) -> Unit {
-  @ffi.host_celebrate(self.host, side_int(side), if big { "big" } else { "point" })
 }
 
 ///|
@@ -1686,25 +1656,12 @@ fn Game::ball_dead(self : Game, ms : MatchState) -> Unit {
 }
 
 ///|
-/// Is the picture on the winner of the last point? The ball is dead by then.
-fn close_up_now(ms : MatchState) -> Bool {
-  ms.close_up &&
-  ms.point_state == PointOver &&
-  !ms.serve_again &&
-  ms.state_timer >= close_up_from
-}
-
-///|
 /// The names of the views as the host keeps them, in the order the key goes through them.
 let views : Array[String] = ["court", "high", "eye"]
 
 ///|
 fn Game::camera_mode(self : Game) -> String {
   // the views from above hold for the whole match; eye level frames the serve apart
-  match self.ms {
-    Some(ms) => if close_up_now(ms) { return "close" }
-    None => ()
-  }
   match self.camera_view {
     0 => return "court"
     1 => return "high"
@@ -2316,9 +2273,6 @@ fn Game::handle_match_input(self : Game) -> Unit {
   if ms.point_state == PointOver && walls_on() {
     let pressed = shot is Some(_) || touch_shot || @ffi.host_was_pressed(h, "Enter")
     if pressed {
-      if ms.state_timer < close_up_from {
-        ms.close_up = false // in a hurry: no look at the winner
-      }
       self.skip_pause(ms)
     }
     return // the press is used up
@@ -2351,8 +2305,6 @@ fn Game::skip_pause(self : Game, ms : MatchState) -> Unit {
     if ms.state_timer >= fault_skip_after {
       self.serve_again(ms)
     }
-  } else if close_up_now(ms) && ms.state_timer < close_up_from + close_up_least {
-    () // it has only just begun
   } else if ms.m.winner is None && ms.state_timer >= point_skip_after {
     self.next_point(ms)
   }
@@ -2428,9 +2380,8 @@ pub fn fixed_update(dt : Double) -> Unit {
     // human movement
     let mut hx = @ffi.host_move_x(self.host)
     let mut hz = @ffi.host_move_z(self.host)
-    // While charging, d-pad controls aim only — no movement. Nobody runs through
-    // the picture of the winner either.
-    if ms.human.charging || close_up_now(ms) {
+    // While charging, d-pad controls aim only — no movement.
+    if ms.human.charging {
       hx = 0.0
       hz = 0.0
     }
@@ -2776,19 +2727,7 @@ fn Game::point_over_step(self : Game, ms : MatchState, dt : Double) -> Unit {
       b.active = false
     }
   }
-  let before = close_up_now(ms)
   ms.state_timer = ms.state_timer + dt
-  if close_up_now(ms) && !before {
-    let last = ms.point_log[ms.point_log.length() - 1]
-    self.celebrate(
-      if last.winner == 0 {
-        @rules.P
-      } else {
-        @rules.C
-      },
-      ms.m.points_p == 0 && ms.m.points_c == 0,
-    )
-  }
   if ms.serve_again {
     if ms.state_timer >= fault_fly_dur {
       self.serve_again(ms)
