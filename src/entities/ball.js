@@ -270,18 +270,22 @@ export function createBallEntity(scene) {
   let ringT = 0;
   let speed = 0; // m/s, from the positions drawn
   const last = { x: 0, y: 0, z: 0, active: false };
+  let held = null; // the server's ball before the toss: a picture only
+  const slip = new THREE.Vector3(); // from there over to the toss
 
   return {
     state,
     mesh,
     // active + position + spin (rad/s) of the ball this frame.
     setBall(active, px, py, pz, sx, sy, sz) {
+      if (active && held) slip.set(held.x - px, held.y - py, held.z - pz);
+      if (active) held = null;
       state.active = active;
       state.pos.x = px; state.pos.y = py; state.pos.z = pz;
       state.spin.x = sx; state.spin.y = sy; state.spin.z = sz;
       mesh.visible = active;
       blob.visible = active && py < 12;
-      mesh.position.set(px, Math.max(py, VISUAL_R), pz);
+      mesh.position.set(px + slip.x, Math.max(py + slip.y, VISUAL_R), pz + slip.z);
       blob.position.x = px;
       blob.position.z = pz;
       // Always-readable shadow: darkens and tightens as the ball nears the
@@ -296,6 +300,19 @@ export function createBallEntity(scene) {
       } else {
         hist.length = 0;
       }
+    },
+    /** The server's ball before the toss, in world coordinates; null = none. Not part of `state`. */
+    showHeld(p) {
+      if (state.active) return;
+      held = p;
+      mesh.visible = !!p;
+      blob.visible = !!p;
+      slip.set(0, 0, 0);
+      if (!p) return;
+      mesh.position.set(p.x, Math.max(p.y, VISUAL_R), p.z);
+      blob.position.x = p.x; blob.position.z = p.z;
+      blob.material.opacity = 0.4;
+      blob.scale.setScalar(1);
     },
     // Spawn a bounce puff (+ a fading skid mark on gritty surfaces) at the
     // bounce point, scaled by impact speed. Driven from the logic layer via
@@ -364,6 +381,8 @@ export function createBallEntity(scene) {
     },
     // per-frame cosmetic advance: spin tumble + ring/sweet pulse
     tick(dt) {
+      slip.multiplyScalar(Math.exp(-dt / 0.03));
+      if (slip.lengthSq() < 1e-6) slip.set(0, 0, 0);
       const p = state.pos;
       if (state.active && last.active && dt > 0) {
         const v = Math.min(70, Math.hypot(p.x - last.x, p.y - last.y, p.z - last.z) / dt);

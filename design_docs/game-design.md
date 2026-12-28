@@ -280,6 +280,19 @@ Digging that ball out is hard. After the bounce of a volley, contact below `voll
 0.75 m loses quality, up to `volley_low_loss` 50 % at 0.25 m (half of that for the human with
 assist on). It applies to both sides. A high forecourt flat still prefers the Smash (§6.6).
 
+### 6.8 Dive
+
+A last resort for a ball that running on and swinging will not get (`logic/shots/dive.mbt`, pure rules;
+`logic/game` moves the body). Design and measurements: `dives-and-matchday.md`.
+
+- **Take-off**: a press at full run while the dashed ring is bright (in the dim ring: as soon as it can), or
+  letting go of a loaded stroke within a moment of running. It takes the speed of the run along, so standing players gain nothing.
+  Not for a ball that was within reach before, that is going out, or that the ordinary swing gets.
+- **Contact** 0.16-0.40 s later, with a fixed low quality (`dive_quality` 0.35): a floating slice, or a lob with LOB.
+- **Price**: `dive_down` 1.2 s on the ground, then half speed for 0.4 s.
+- The CPU dives by the same rules, on Easy 50 %, Normal 80 %, Hard 95 % of the time.
+- `dives`: 0 off, 1 human, 2 CPU, 3 both (default). With 0 match reports are as before dives existed.
+
 ## 7. Serve
 
 ### 7.1 Serve types
@@ -462,6 +475,7 @@ refresh rate. Several on-court aids are rendered (`src/entities/ball.js`, `src/r
   sphere around the player (centre 1.15 m up, radius = reach; a smash gets 0.8 m further than
   that, §6.3), in the circle's colours, so
   a ball that is too high can be told from a swing that is early or late.
+- **Dashed ring** round the reach circle (`host_dive_cue`) — a dive gets this ball: dim = in a moment, bright = now.
 - **Open-court highlight** (`host_open_court`, `open_court_enabled`) — a translucent green
   patch on the side the CPU has vacated while you're on strike, marking where a winner is.
 - **Move-hint arrow** — points toward the sweet spot (turns into a green ◎ when you're on
@@ -516,6 +530,8 @@ and played by `src/audio.js`. The only audio file is one bundled racket hit.
 - **Place**: hits, bounces and steps carry court `x, z`; the far side is softer, duller and
   has more of the court's echo (`renderCourtEcho`).
 - **Crowd**: murmur, applause made of single claps, and groan / ooh / cheer from many voices.
+- **Matchday**: the server's ball on the court before the toss, a body landing after a dive, and spectators clapping in
+  time before the first break point of a game and the first match point.
 - **Game cues** (out, fault, menu, reach alert, perfect bell) stay simple tones on purpose.
 - **Optional samples**: recorded racket hits in `audio/samples/` (with a manifest) replace
   the rendered ones (see `src/audio/samples/CREDITS.md`).

@@ -119,13 +119,14 @@ fn p_ai_ctx(ms : MatchState) -> @ai.AiCtx {
     surface: ms.surface,
     cpu_x: -ms.human.pos_x,
     cpu_z: -ms.human.pos_z,
-    cpu_swinging: ms.human.swinging,
+    cpu_swinging: ms.human.swinging || ms.human.diving(),
     human_x: -ms.cpu.pos_x,
     human_z: -ms.cpu.pos_z,
     human_vx: -ms.cpu.vel_x,
     game_time: ms.time,
     can_hit: b.active && ms.last_hit_by == Some(@rules.C),
     bounced: ms.bounces > 0,
+    busy: ms.human.down_for(),
     is_return: ms.point_state == Rally && ms.stats.rally_shots == 0,
   }
 }

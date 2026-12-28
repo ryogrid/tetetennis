@@ -109,6 +109,8 @@ export function createReplayBuffer(bones, capacity = 420) { // ~7 s
       if (sounds.length > 200) sounds = sounds.filter((e) => e.at > head - capacity);
     },
     frames() { return count; },
+    /** Rows written since the start: a place in time to count from. */
+    rows() { return head; },
     clear() { head = 0; count = 0; due = 0; sounds = []; },
     /** The last `n` rows as a clip of their own. */
     snapshot(n) {

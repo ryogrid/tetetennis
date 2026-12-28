@@ -277,6 +277,10 @@ struct MatchState {
   mut was_x : Double
   mut was_y : Double
   mut was_z : Double
+  mut was_there : Bool // the ball in play has been within the receiver's reach
+  mut dive_thought : Bool // the CPU has made up its mind about diving for this ball
+  mut dive_wish : @shots.ShotType? // the stroke pressed for a dive that is about to be possible
+  mut dive_cue : Int // what the screen says about a dive of the human
   mut close_up : Bool // this pause shows the winner of the point
 }
 
@@ -800,10 +804,19 @@ fn Game::start_match(self : Game) -> Unit {
     was_x: 0.0,
     was_y: 0.0,
     was_z: 0.0,
+    was_there: false,
+    dive_thought: false,
+    dive_wish: None,
+    dive_cue: 0,
     close_up: false,
   }
   self.ms = Some(ms)
   self.state = Match
+  if !self.is_practice {
+    @ffi.host_save_setup(
+      self.host, self.sel_difficulty, self.sel_play, games_idx_of(self.sel_games),
+    )
+  }
   self.paused = false
   @ffi.host_start_match(
     self.host, surface_id, self.sel_player, self.sel_opp, ms.hand < 0.0,
@@ -1162,6 +1175,8 @@ fn Game::start_feed(self : Game, ms : MatchState, p : Practice) -> Unit {
   @ffi.host_crowd_hush(self.host, true)
   let cpu = ms.cpu
   let b = ms.ball
+  ms.was_there = false
+  ms.dive_thought = false
   // ball at the CPU's racket: a clean, slow contact so any shot type computes
   b.active = true
   b.px = cpu.pos_x
@@ -1227,6 +1242,7 @@ fn Game::attempt_contact(
   charge_cc~ : Double = 0.0,
   can_wait~ : Bool = false,
   held_too_long~ : Bool = false,
+  dive_q~ : Double = 0.0,
 ) -> Bool {
   let b = ms.ball
   if !b.active || ms.rally_phase != Live {
@@ -1262,6 +1278,7 @@ fn Game::attempt_contact(
     aim_depth, side, self.rng, power_mul~, perfect_eligible~,
     charge_cc~, volley~, reach_mul~,
     off_volley=ms.off_volley && ms.bounces > 0,
+    dive_q~,
   )
   match res {
     None => false // whiff
@@ -1280,6 +1297,8 @@ fn Game::attempt_contact(
       ms.serve_net_touched = false
       ms.off_volley = r.volley
       ms.ball_stamp = ms.ball_stamp + 1
+      ms.was_there = false
+      ms.dive_thought = false
       ent(ms, side).stiff_t = stiff_dur
       ms.stats.rally_shots = ms.stats.rally_shots + 1
       if r.volley {
@@ -1292,7 +1311,7 @@ fn Game::attempt_contact(
         self.host, @vec.hypot3(r.vx, r.vy, r.vz), shot_type_str(r.shot_type),
         b.px, b.pz, r.mishit, r.q,
       )
-      if r.stretched {
+      if r.stretched || dive_q > 0.0 {
         @ffi.host_crowd_gasp(self.host) // it came back after all
       }
       if side == @rules.P {
@@ -1304,8 +1323,10 @@ fn Game::attempt_contact(
         if r.perfect {
           @ffi.host_sfx(self.host, "sfxPerfect")
         }
-        // SMASH / VOLLEY / the shot type, its pace, and what cost the contact most
-        let label = if r.smash {
+        // DIVING SAVE / SMASH / VOLLEY / the shot type, its pace, and what cost the contact most
+        let label = if dive_q > 0.0 {
+          "DIVING SAVE"
+        } else if r.smash {
           "SMASH!"
         } else if r.volley {
           "VOLLEY"
@@ -1745,8 +1766,9 @@ fn Game::update_human_charge(self : Game, ms : MatchState, dt : Double) -> Unit 
     ms.rally_phase == Live &&
     ms.last_hit_by == Some(@rules.C) &&
     ms.ball.active
-  if !live || ph.swinging || ph.whiff_cd > 0.0 {
+  if !live || ph.swinging || ph.whiff_cd > 0.0 || ph.diving() {
     self.watch_early_press(ms)
+    ms.dive_wish = None
     if ph.charging {
       ph.charging = false
       @ffi.host_hide_charge(self.host)
@@ -1760,6 +1782,9 @@ fn Game::update_human_charge(self : Game, ms : MatchState, dt : Double) -> Unit 
     None => false
   }
   let held = kb_held || touch
+  if self.dive_on_press(ms, held && !ph.charging, kb) {
+    return
+  }
   if !ph.charging {
     if held {
       ph.charging = true
@@ -1792,9 +1817,57 @@ fn Game::update_human_charge(self : Game, ms : MatchState, dt : Double) -> Unit 
 }
 
 ///|
+/// A press while the ring says that only a dive gets this ball: the dive starts at
+/// once, or, a moment too early, as soon as it can. Loading a stroke would be no use,
+/// and it would stop the run that the dive needs. If the ring goes out because
+/// running on gets there after all, the press is forgotten: a swing this early would
+/// only be a miss. True = the press is dealt with.
+fn Game::dive_on_press(
+  self : Game,
+  ms : MatchState,
+  pressed : Bool,
+  key : @shots.ShotType?,
+) -> Bool {
+  if ms.dive_cue == 0 {
+    ms.dive_wish = None
+    return false
+  }
+  if pressed && ms.dive_wish is None {
+    ms.dive_wish = match key {
+      Some(t) => Some(t)
+      None => Some(self.touch_stroke_type())
+    }
+  }
+  match ms.dive_wish {
+    Some(ty) => {
+      match self.human_dive(ms, ty, run_on=true, slack=2.0 * dive_slack) {
+        Some(d) => {
+          ms.dive_wish = None
+          @ffi.host_hide_charge(self.host)
+          self.take_off(ms, @rules.P, d, ty, @ffi.host_move_x(self.host))
+        }
+        None => ()
+      }
+      true
+    }
+    None => false
+  }
+}
+
+///|
 fn Game::fire_charged_swing(self : Game, ms : MatchState, safety : Bool) -> Unit {
   let ph = ms.human
   let b = ms.ball
+  if !safety {
+    match self.human_dive(ms, ph.charge_type) {
+      Some(d) => {
+        @ffi.host_hide_charge(self.host)
+        self.take_off(ms, @rules.P, d, ph.charge_type, @ffi.host_move_x(self.host))
+        return
+      }
+      None => ()
+    }
+  }
   let fh = on_forehand(ms, b.px)
   ph.swing_charge = ph.charge
   ph.swing_no_perfect = safety
@@ -1805,6 +1878,268 @@ fn Game::fire_charged_swing(self : Game, ms : MatchState, safety : Bool) -> Unit
   )
   @ffi.host_start_swing(self.host, 0, shot_type_str(ph.charge_type), fh, motion)
   @ffi.host_hide_charge(self.host)
+}
+
+///|
+/// Seconds of a run that are lost to the swing at its end.
+let swing_brake : Double = 0.55 * swing_contact_t
+
+///|
+let dives_human : Int = 1 // bits of the tuning parameter `dives`
+
+///|
+let dives_cpu : Int = 2
+
+///|
+fn may_dive(who : Int) -> Bool {
+  (@tuning.t.dives.to_int() & who) != 0
+}
+
+///|
+/// The dive that letting go of the button now would be, if any.
+/// `ahead`: the same if the run goes on like this for so many more seconds;
+/// `run_on`: only if running on would not get there either; `slack`: or only by so
+/// many metres. (Somebody who runs at full speed stays just as near to getting there,
+/// so without it the answer could change from step to step.)
+fn Game::human_dive(
+  self : Game,
+  ms : MatchState,
+  ty : @shots.ShotType,
+  ahead~ : Double = 0.0,
+  run_on~ : Bool = false,
+  slack~ : Double = 0.0,
+) -> @shots.Dive? {
+  let ph = ms.human
+  let mul = human_reach_mul(ms)
+  if !may_dive(dives_human) || ms.was_there || mul > 1.0 || ph.diving() {
+    return None
+  }
+  let mut b = ms.ball
+  let mut bounced = ms.bounces > 0
+  let px = ph.pos_x + ph.vel_x * ahead
+  let pz = ph.pos_z + ph.vel_z * ahead
+  if ahead > 0.0 {
+    match @shots.fly_on(b, ms.surface, bounced, ahead) {
+      Some((then, down)) => {
+        b = then
+        bounced = down
+      }
+      None => return None
+    }
+  }
+  // the stroke that the button would be otherwise: braked, but still moving
+  let hx = @ffi.host_move_x(self.host)
+  let hz = @ffi.host_move_z(self.host)
+  let tilt = @vec.hypot2(hx, hz)
+  let drift = if tilt > 1.0e-6 {
+    ph.max_speed * 0.45 * @physics.walk_pace(tilt) / tilt
+  } else {
+    0.0
+  }
+  let (run_x, run_z) = ph.carried()
+  // running on: at full speed the way the stick points, however slow the first
+  // steps still are; a run that has only begun would get to most balls
+  // (and nobody runs while loading a stroke)
+  let (on_x, on_z) = if tilt > 1.0e-6 && !ph.charging {
+    let v = ph.max_speed * @physics.walk_pace(tilt) / tilt
+    (hx * v, hz * v)
+  } else {
+    (0.0, 0.0)
+  }
+  @shots.plan_dive(
+    b,
+    ms.surface,
+    bounced,
+    1.0,
+    px,
+    pz,
+    run_x,
+    run_z,
+    if run_on { on_x } else { hx * drift },
+    if run_on { on_z } else { hz * drift },
+    @shots.swing_reach(ph.stats, ty, b.py, b.pz, @rules.P) - slack,
+    if run_on { 0.0 } else { swing_contact_t - swing_window },
+    if run_on { 1.2 } else { swing_contact_t + swing_window },
+    if run_on { swing_brake } else { 0.0 },
+  )
+}
+
+///|
+/// `side` leaves the ground.
+fn Game::take_off(
+  self : Game,
+  ms : MatchState,
+  side : @rules.Side,
+  d : @shots.Dive,
+  ty : @shots.ShotType,
+  aim : Double,
+) -> Unit {
+  ent(ms, side).start_dive(d, ty, aim)
+  @ffi.host_dive(self.host, side_int(side), d.dx, d.dz, d.x, d.y, d.z, d.t)
+}
+
+///|
+/// The contact at the end of a dive's flight.
+fn Game::dive_contact(self : Game, ms : MatchState, side : @rules.Side) -> Unit {
+  let p = ent(ms, side)
+  match p.dive {
+    Some(d) =>
+      if !p.dive_hit && p.dive_t >= d.t - 1.0e-9 {
+        p.dive_hit = true
+        self.attempt_contact(ms, side, p.dive_type, p.dive_aim, 0.0, dive_q=d.q)
+        |> ignore
+      }
+    None => ()
+  }
+}
+
+///|
+/// A CPU that will not get there otherwise may dive, by the same rules as the human:
+/// on the run, a moment before it would be too late, or in place of the swing that it
+/// is about to start (`swing`: the way it would move on during it, on the court). It
+/// thinks about it once per ball. True = it is in the air.
+fn Game::cpu_dive(
+  self : Game,
+  ms : MatchState,
+  side : @rules.Side,
+  ai : @ai.Ai,
+  swing? : (Double, Double),
+) -> Bool {
+  let e = ent(ms, side)
+  let b = ms.ball
+  if !may_dive(dives_cpu) ||
+    ms.dive_thought ||
+    ms.was_there ||
+    ms.point_state != Rally ||
+    ms.rally_phase != Live ||
+    ms.last_hit_by != Some(@rules.other(side)) ||
+    ms.stats.rally_shots == 0 || // the return of serve
+    e.swinging ||
+    e.diving() ||
+    @ai.lets_go(ai) ||
+    @vec.hypot2(b.px - e.pos_x, b.pz - e.pos_z) > 12.0 {
+    return false
+  }
+  let z_sign = if side == @rules.P { 1.0 } else { -1.0 }
+  let (run_x, run_z) = e.carried()
+  let (on_x, on_z, from, long, brake) = match swing {
+    Some((x, z)) => {
+      let v = e.max_speed * 0.45
+      (x * v, z * v, swing_contact_t - swing_window, swing_contact_t + swing_window, 0.0)
+    }
+    // (it would run on until the last moment)
+    None => (e.vel_x, e.vel_z, 0.0, 1.2, swing_brake)
+  }
+  match
+    @shots.plan_dive(
+      b,
+      ms.surface,
+      ms.bounces > 0,
+      z_sign,
+      e.pos_x,
+      e.pos_z,
+      run_x,
+      run_z,
+      on_x,
+      on_z,
+      @shots.swing_reach(e.stats, Flat, b.py, b.pz, side),
+      from,
+      long,
+      brake,
+    ) {
+    Some(d) =>
+      if !(swing is None) || d.t <= cpu_dive_at {
+        ms.dive_thought = true
+        if self.rng.uniform() < @ai.dive_rate(ai) {
+          let foe = ent(ms, @rules.other(side))
+          let (lob, aim) = @ai.dive_shot(
+            ai, foe.pos_x * -z_sign, @vec.dabs(foe.pos_z), e.pos_x * -z_sign,
+            self.rng,
+          )
+          self.take_off(ms, side, d, if lob { Lob } else { Slice }, aim)
+          return true
+        }
+      }
+    None => ()
+  }
+  false
+}
+
+///|
+let cpu_dive_at : Double = 0.30 // seconds before the contact
+
+///|
+/// Note when the ball comes within the receiver's ordinary reach: whoever let it
+/// pass there does not get it back with a dive.
+fn note_reach(ms : MatchState) -> Unit {
+  if ms.was_there || ms.rally_phase != Live || !ms.ball.active {
+    return
+  }
+  let b = ms.ball
+  let side : @rules.Side = match ms.last_hit_by {
+    Some(@rules.P) => @rules.C
+    Some(@rules.C) => @rules.P
+    None => return
+  }
+  let e = ent(ms, side)
+  if @shots.reach_gap(e.pos_x, e.pos_z, b.px, b.py, b.pz, e.stats, side) <= 0.0 {
+    ms.was_there = true
+  }
+}
+
+///|
+let dive_slack : Double = 0.1 // m
+
+///|
+let dive_cue_ahead : Array[Double] = [0.1, 0.2, 0.3]
+
+///|
+/// Tell the player when a dive would get a ball that a swing will not: 2 = press
+/// (or let go) now, 1 = in a moment, if the run goes on like this.
+fn Game::show_dive_cue(self : Game, ms : MatchState) -> Unit {
+  let ph = ms.human
+  let b = ms.ball
+  let open = may_dive(dives_human) &&
+    !self.cpu_vs_cpu &&
+    ms.point_state == Rally &&
+    ms.rally_phase == Live &&
+    ms.last_hit_by == Some(@rules.C) &&
+    b.active &&
+    !ms.was_there &&
+    !ph.swinging &&
+    !ph.diving() &&
+    human_reach_mul(ms) == 1.0 &&
+    b.vz > 0.0 &&
+    b.pz > -8.0
+  let slack = if ms.dive_cue > 0 { dive_slack } else { 0.0 } // once shown, it stays
+  let level = if !open {
+    0
+  } else {
+    // with a stroke loaded, letting go is what takes off
+    let (ty, run_on) = if ph.charging {
+      (ph.charge_type, false)
+    } else {
+      (self.touch_stroke_type(), true)
+    }
+    match self.human_dive(ms, ty, run_on~, slack=if run_on { slack } else { 0.0 }) {
+      Some(_) => 2
+      None => {
+        let mut soon = 0
+        if ph.stood < 0.05 && !ph.charging {
+          for ahead in dive_cue_ahead {
+            if soon == 0 && !(self.human_dive(ms, ty, ahead~, run_on~, slack~) is None) {
+              soon = 1
+            }
+          }
+        }
+        soon
+      }
+    }
+  }
+  if level != ms.dive_cue {
+    ms.dive_cue = level
+    @ffi.host_dive_cue(self.host, level)
+  }
 }
 
 // A stroke can only be charged once the serve has bounced. Letting go of the
@@ -2034,7 +2369,7 @@ pub fn fixed_update(dt : Double) -> Unit {
     // P-side AI drive (mirror of the C block below; see autotune.js.mbt)
     if ms.point_state == Rally && ms.rally_phase != Over {
       let mv = @ai.update_ai(p_ai(ms), p_ai_ctx(ms), self.rng)
-      if mv.swing {
+      if mv.swing && !self.cpu_dive(ms, @rules.P, p_ai(ms), swing=(-mv.x, -mv.z)) {
         let fh = on_forehand(ms, b.px)
         if ms.human.start_swing(mv.swing_type, fh) {
           ms.human.pending_type = mv.swing_type
@@ -2100,18 +2435,19 @@ pub fn fixed_update(dt : Double) -> Unit {
         surface: ms.surface,
         cpu_x: ms.cpu.pos_x,
         cpu_z: ms.cpu.pos_z,
-        cpu_swinging: ms.cpu.swinging,
+        cpu_swinging: ms.cpu.swinging || ms.cpu.diving(),
         human_x: ms.human.pos_x,
         human_z: ms.human.pos_z,
         human_vx: ms.human.vel_x,
         game_time: ms.time,
         can_hit: b.active && ms.last_hit_by == Some(@rules.P),
         bounced: ms.bounces > 0,
+        busy: ms.cpu.down_for(),
         is_return: ms.point_state == Rally && ms.stats.rally_shots == 0,
       },
       self.rng,
     )
-    if mv.swing {
+    if mv.swing && !self.cpu_dive(ms, @rules.C, ms.ai, swing=(mv.x, mv.z)) {
       let fh = (b.px - ms.cpu.pos_x) * -1.0 >= 0.0 // CPU faces +z
       if ms.cpu.start_swing(mv.swing_type, fh) {
         ms.cpu.pending_type = mv.swing_type
@@ -2141,6 +2477,17 @@ pub fn fixed_update(dt : Double) -> Unit {
   if !self.cpu_vs_cpu {
     self.update_human_charge(ms, dt)
   }
+
+  note_reach(ms)
+  if !is_practice_ms(ms) {
+    self.cpu_dive(ms, @rules.C, ms.ai) |> ignore
+    match ms.ai_p {
+      Some(a) => if self.cpu_vs_cpu { self.cpu_dive(ms, @rules.P, a) |> ignore }
+      None => ()
+    }
+  }
+  self.dive_contact(ms, @rules.P)
+  self.dive_contact(ms, @rules.C)
 
   // swing contacts: human gets a forgiving timing window; CPU is exact.
   let ph = ms.human
@@ -2527,12 +2874,14 @@ pub fn frame_update(dt : Double) -> Unit {
   }
   ms.was_in_reach = in_reach
 
+  self.show_dive_cue(ms)
+
   // open-court highlight: the side the CPU has vacated, while you're on strike
   if open_court_enabled &&
     ms.point_state == Rally &&
     ms.rally_phase == Live &&
     ms.last_hit_by == Some(@rules.C) &&
-    @vec.dabs(ms.cpu.pos_x) > 1.0 {
+    (@vec.dabs(ms.cpu.pos_x) > 1.0 || ms.cpu.diving()) {
     @ffi.host_open_court(h, true, -@vec.dsign(ms.cpu.pos_x) * 2.7, -7.5)
   } else {
     @ffi.host_open_court(h, false, 0.0, 0.0)
@@ -2657,6 +3006,25 @@ pub fn menu_cmd(action : String, a : Int, b : Int) -> Unit {
 // ---------------- init ----------------
 
 ///|
+/// The settings of the last match, "difficulty,style,games" as indices; anything
+/// else leaves the defaults.
+fn Game::recall_setup(self : Game, saved : String) -> Unit {
+  let digits = saved.to_array().filter(fn(c) { c >= '0' && c <= '9' }).map(fn(c) {
+    c.to_int() - '0'.to_int()
+  })
+  if saved.length() != 5 || digits.length() != 3 {
+    return
+  }
+  if digits[0] < @ai.difficulties.length() &&
+    digits[1] < @ai.plays.length() &&
+    digits[2] < games_options.length() {
+    self.sel_difficulty = digits[0]
+    self.sel_play = digits[1]
+    self.sel_games = games_options[digits[2]]
+  }
+}
+
+///|
 pub fn game_init(host : @ffi.Host, seed : Int) -> Unit {
   let self : Game = {
     host,
@@ -2690,6 +3058,7 @@ pub fn game_init(host : @ffi.Host, seed : Int) -> Unit {
     _ => () // unknown (incl. legacy "full") keeps the default On
   }
   self.sel_left = @ffi.host_load_hand(host) == "left"
+  self.recall_setup(@ffi.host_load_setup(host))
   let view = @ffi.host_load_view(host)
   for i, name in views {
     if name == view {

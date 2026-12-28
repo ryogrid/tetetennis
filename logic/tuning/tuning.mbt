@@ -59,6 +59,10 @@ pub(all) struct Tuning {
   mut volley_backspin_rpm : Double
   mut volley_net_margin : Double
   mut walls : Double
+  mut dives : Double
+  mut dive_longest : Double
+  mut dive_quality : Double
+  mut dive_down : Double
   mut lob_height : Double
   mut lob_height_charge : Double
   mut lob_height_poor : Double
@@ -166,6 +170,10 @@ fn defaults() -> Tuning {
     volley_backspin_rpm: 2000.0, // punch volley backspin at clean contact (slice: x1.4)
     volley_net_margin: 0.12, // punch volley clearance over the net (m)
     walls: 1.0, // 0 = no walls, no ball flying on after a fault, no skipping (for comparisons)
+    dives: 3.0, // who may dive: 0 nobody (as before), 1 the human, 2 the CPU, 3 both
+    dive_longest: 3.6, // the furthest the body flies to the ball (m)
+    dive_quality: 0.35, // of the shot at best
+    dive_down: 1.2, // on the ground after the contact (s)
     lob_height: 5.0, // m a clean lob of the human goes up without a charge
     lob_height_charge: 3.0, // m a full charge adds to it
     lob_height_poor: 3.2, // m it goes up when it is badly met
@@ -295,6 +303,10 @@ pub fn reset_params() -> Unit {
   t.volley_backspin_rpm = d.volley_backspin_rpm
   t.volley_net_margin = d.volley_net_margin
   t.walls = d.walls
+  t.dives = d.dives
+  t.dive_longest = d.dive_longest
+  t.dive_quality = d.dive_quality
+  t.dive_down = d.dive_down
   t.lob_height = d.lob_height
   t.lob_height_charge = d.lob_height_charge
   t.lob_height_poor = d.lob_height_poor
@@ -388,6 +400,10 @@ pub fn set_param(name : String, v : Double) -> Bool {
     "volley_backspin_rpm" => t.volley_backspin_rpm = v
     "volley_net_margin" => t.volley_net_margin = v
     "walls" => t.walls = v
+    "dives" => t.dives = v
+    "dive_longest" => t.dive_longest = v
+    "dive_quality" => t.dive_quality = v
+    "dive_down" => t.dive_down = v
     "lob_height" => t.lob_height = v
     "lob_height_charge" => t.lob_height_charge = v
     "lob_height_poor" => t.lob_height_poor = v
@@ -484,6 +500,10 @@ pub fn get_param(name : String) -> Double {
     "volley_backspin_rpm" => t.volley_backspin_rpm
     "volley_net_margin" => t.volley_net_margin
     "walls" => t.walls
+    "dives" => t.dives
+    "dive_longest" => t.dive_longest
+    "dive_quality" => t.dive_quality
+    "dive_down" => t.dive_down
     "lob_height" => t.lob_height
     "lob_height_charge" => t.lob_height_charge
     "lob_height_poor" => t.lob_height_poor

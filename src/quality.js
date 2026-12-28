@@ -40,6 +40,8 @@ export function createQuality(apply, deviceRatio) {
       settled = false;
       set(m === 'low' ? steps.length - 1 - (steps[steps.length - 1].pixelRatio < 1 ? 1 : 0) : 0);
     },
+    /** Something else than the match was on screen: measure anew. */
+    restart() { skip = SETTLE; times = []; },
     /** Feed the real time since the last frame (s) while a match is on screen. */
     frame(dt) {
       if (mode !== 'auto' || settled || dt > 0.25) return; // > 0.25: the tab was away

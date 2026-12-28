@@ -5,6 +5,7 @@
 // Movement physics is owned by the MoonBit logic, which pushes positions via
 // setPlayer() and triggers swings / serves; everything here is cosmetic.
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { deriveBodyMetrics } from './player/metrics.js';
 import { buildBodyModel, BONES } from './player/body-model.js';
 import { createAnimator } from './player/animator.js';
@@ -166,8 +167,25 @@ export function createPlayerRig({ side, color, reach, serveContactHeight, scene,
     },
 
     startSwing(type, fh, motion) { animator.startSwing(type, fh, motion || ''); },
+    // off the ground, `t` seconds before the ball is met at (x, y, z); (dx, dz) = the way
+    startDive(dx, dz, x, y, z, t) {
+      const f = (isHuman ? 1 : -1);
+      animator.startDive([dx * mirror * f, dz * f], [x * mirror * f, y, z * f], t);
+    },
+    // the body came down on the court in the last tick (m/s; 0 = no)
+    get thud() { return animator.state.thud; },
+    get diving() { return !!animator.state.dive; },
+    // the server's ball before the toss, in the world, and whether it just touched the court
+    get heldBall() {
+      const h = animator.state.held;
+      const f = isHuman ? 1 : -1;
+      return h && { x: h[0] * f * mirror, y: h[1], z: h[2] * f };
+    },
+    get ballTapped() { return animator.state.tapped; },
     // on = the toss goes up; off = the server takes the serve stance
     serveAnim(on, kind) { if (on) animator.startServe(kind); else animator.awaitServe(); },
+    receive() { animator.receive(); },
+    holdServe() { animator.holdServe(); },
     // the serve is hit, as 'flat' | 'topspin' | 'slice'
     serveStruck(kind) { animator.serveAs(kind); },
     // hop as the opponent strikes, the universal "ready" move in tennis
@@ -204,6 +222,7 @@ export function createPlayerRig({ side, color, reach, serveContactHeight, scene,
         const s = this._sphere.scale.x;
         this._sphere.scale.setScalar(s + ((this._sphereWant || 1) - s) * Math.min(1, dt * 14));
       }
+      if (this._diveCue) this._diveRing.rotation.z += dt * (this._diveCue > 1 ? 2.4 : 0.8);
       pushBones();
     },
 
@@ -229,6 +248,14 @@ export function createPlayerRig({ side, color, reach, serveContactHeight, scene,
       if (this._auraMat) this._auraMat.opacity = 0.12 + 0.4 * f;
     },
     hideAura() { if (this._aura) this._aura.visible = false; },
+
+    // Dashed ring round the reach circle: 1 = a dive will get this ball in a moment, 2 = now.
+    setDiveCue(level) {
+      if (!this._diveRing) return;
+      this._diveCue = level;
+      this._diveRing.visible = level > 0;
+      this._diveRing.material.opacity = level > 1 ? 0.95 : 0.4;
+    },
 
     // Dim the body + racket to translucent (eye-level camera) so the
     // incoming ball stays visible through the player; opaque in the other views.
@@ -267,6 +294,18 @@ export function createPlayerRig({ side, color, reach, serveContactHeight, scene,
     circle.rotation.x = -Math.PI / 2;
     circle.position.y = 0.012;
     aids.add(circle);
+    const dashes = [];
+    for (let i = 0; i < 16; i++) {
+      dashes.push(new THREE.RingGeometry(reach + 0.18, reach + 0.32, 4, 1, (i / 16) * Math.PI * 2, Math.PI / 14));
+    }
+    p._diveRing = new THREE.Mesh(mergeGeometries(dashes), new THREE.MeshBasicMaterial({
+      color: 0xffb03a, transparent: true, side: THREE.DoubleSide, depthWrite: false,
+    }));
+    for (const d of dashes) d.dispose();
+    p._diveRing.rotation.x = -Math.PI / 2;
+    p._diveRing.position.y = 0.018;
+    p._diveRing.visible = false;
+    aids.add(p._diveRing);
     p._reachMat = circMat;
     p._sphere = buildReachSphere(reach);
     aids.add(p._sphere);

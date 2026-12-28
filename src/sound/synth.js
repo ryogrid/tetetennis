@@ -365,6 +365,23 @@ export function renderSqueak({ sr, seed = 1 }) {
   return finish(out, 1, sr);
 }
 
+/** A diving player coming down: chest and hip, then the forearms, then a scrape of cloth. */
+export function renderFall({ sr, seed = 1 }) {
+  const rng = makeRng(seed);
+  const vary = (d) => 1 + (rng() - 0.5) * 2 * d;
+  const out = new Float32Array(samplesFor(0.6, sr));
+  for (const [at, w] of [[0, 1], [0.035 + rng() * 0.02, 0.55]]) {
+    const part = out.subarray(samplesFor(at, sr));
+    const push = contact(0.006, sr);
+    ring(part, push, 62 * vary(0.08), 0.045, 1.1 * w, sr);
+    ring(part, push, 118 * vary(0.08), 0.03, 1.0 * w, sr);
+    ring(part, push, 235 * vary(0.1), 0.018, 0.7 * w, sr);
+    burst(out, { at, attack: 0.004, tau: 0.02, lo: 200, hi: 1000, amp: 0.2 * w }, rng, sr);
+  }
+  burst(out, { at: 0.05, attack: 0.03, hold: 0.09, tau: 0.07, lo: 700, hi: 3200, amp: 0.06 }, rng, sr);
+  return finish(out, 1, sr);
+}
+
 /** Sliding stop on clay: grit under the sole, slowing down. */
 export function renderSlide({ sr, seed = 1 }) {
   const rng = makeRng(seed);
@@ -511,6 +528,37 @@ export function* renderApplause(eager, { sr, seed = 1 }) {
         L[s + i] += mine[i] * gl * fade;
         R[s + i] += mine[i] * gr * fade;
       }
+    }
+    if (p % 8 === 7) yield;
+  }
+  return finishStereo(L, R, 1);
+}
+
+/** When the stands clap in time before a big point (s): slowly, then faster. */
+export const CLAPS = (() => {
+  const at = [];
+  for (let t = 0.1, gap = 0.52; t < 2.9; t += gap, gap = Math.max(0.24, gap * 0.9)) at.push(t);
+  return at;
+})();
+export function* renderClapAlong({ sr, seed = 1 }) {
+  const rng = makeRng(seed);
+  const L = new Float32Array(samplesFor(3.2, sr));
+  const R = new Float32Array(L.length);
+  for (let p = 0; p < 70; p++) {
+    const pan = rng() * 1.7 - 0.85;
+    const near = 0.18 + 0.82 * rng() ** 3;
+    const gl = near * Math.cos(((pan + 1) * Math.PI) / 4);
+    const gr = near * Math.sin(((pan + 1) * Math.PI) / 4);
+    const c = new Float32Array(samplesFor(0.05, sr));
+    const f = lerp(750, 2300, rng());
+    burst(c, { attack: 0.0006, tau: lerp(0.0035, 0.008, rng()), lo: f * 0.65, hi: f * 1.6, amp: 1 }, rng, sr);
+    const joins = rng() ** 2 * 1.2; // not everybody from the first clap on
+    const off = 0.02 * rng() + 0.03 * rng() * rng();
+    for (const beat of CLAPS) {
+      if (beat < joins) continue;
+      const s = samplesFor(beat + off + 0.012 * rng(), sr);
+      const v = 0.8 + 0.4 * rng();
+      for (let i = 0; i < c.length && s + i < L.length; i++) { L[s + i] += c[i] * gl * v; R[s + i] += c[i] * gr * v; }
     }
     if (p % 8 === 7) yield;
   }

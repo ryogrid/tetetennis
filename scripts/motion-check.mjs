@@ -31,10 +31,10 @@ function rig(character, side) {
 }
 
 /** Runs one scenario; positions are in player space and mirrored for the CPU. */
-function run(label, r, { from, to, hitAt = null, root = () => [0, 0], ball = () => null, event = () => {}, standing = false }) {
+function run(label, r, { from, to, hitAt = null, root = () => [0, 0], ball = () => null, event = () => {}, standing = false, dive = false }) {
   const { a, metrics: m, side } = r;
   const f = side === 0 ? 1 : -1;
-  const worst = { contact: 0, slide: 0, float: 0, sink: 0, limb: 0, knee: 180, elbow: 180, wrist: 0 };
+  const worst = { under: 0, contact: 0, slide: 0, float: 0, sink: 0, limb: 0, knee: 180, elbow: 180, wrist: 0 };
   let prev = null;
   let hitDone = hitAt === null;
   for (let t = from; t < to; t += DT) {
@@ -61,6 +61,8 @@ function run(label, r, { from, to, hitAt = null, root = () => [0, 0], ball = () 
       if (prev?.[n] && now[n]) worst.slide = Math.max(worst.slide, len(sub(now[n], prev[n])) / DT);
       if (standing && !foot.step && !foot.air) worst.float = Math.max(worst.float, legs[n].lift);
       worst.sink = Math.max(worst.sink, -toe[1]);
+      // knees, elbows and hands of a player on the ground stay above it
+      if (dive) for (const [y, thick] of [[legs[n].K[1], 0.05], [arms[n].E[1], 0.035], [arms[n].target[1], 0.03]]) worst.under = Math.max(worst.under, thick - y);
       const { H, K, A } = legs[n];
       worst.limb = Math.max(worst.limb, Math.abs(len(sub(H, K)) - m.thighLen), Math.abs(len(sub(K, A)) - m.shinLen));
       worst.knee = Math.min(worst.knee, deg(angle(sub(H, K), sub(A, K))));
@@ -77,6 +79,7 @@ function run(label, r, { from, to, hitAt = null, root = () => [0, 0], ball = () 
   check(worst.slide < 0.75, `planted foot slides at ${worst.slide.toFixed(2)} m/s`);
   check(worst.float < 0.02, `standing foot ${(worst.float * 100).toFixed(1)} cm off the court`);
   check(worst.sink < 0.005, `toe ${(worst.sink * 100).toFixed(1)} cm below the court`);
+  check(worst.under < 0.03, `knee, elbow or hand ${(worst.under * 100).toFixed(1)} cm in the court`);
   check(worst.limb < 0.004, `limb stretched by ${(worst.limb * 1000).toFixed(1)} mm`);
   check(worst.knee > 35, `knee folded to ${worst.knee.toFixed(0)} deg`);
   check(worst.elbow > 25, `elbow folded to ${worst.elbow.toFixed(0)} deg`);
@@ -153,6 +156,38 @@ for (let c = 0; c < CHARACTERS.length; c++) {
       return [vx * Math.max(0, s), vz * Math.max(0, s)];
     };
     run(`${who} ${name}`, rig(c, 0), { from: -0.5, to: 3, root: path });
+  }
+}
+
+// dives: every way within 110 degrees of the net, low and high balls, off a run or not
+for (let c = 0; c < CHARACTERS.length; c++) {
+  for (const side of [0, 1]) {
+    for (let deg110 = -110; deg110 <= 110; deg110 += 22) {
+      for (const [y, tc, len] of [[0.15, 0.2, 1.4], [0.7, 0.3, 2.6], [1.45, 0.38, 2.2]]) {
+        const a0 = (deg110 * Math.PI) / 180;
+        const way = [Math.sin(a0), -Math.cos(a0)];
+        const at = [way[0] * (len + 1.8), y, way[1] * (len + 1.8)];
+        const slide = (s) => (s < 0 ? 0 : 0.45 * (len / tc) * (Math.min(s, 0.25) - Math.min(s, 0.25) ** 2 / 0.5));
+        const root = (t) => {
+          const d = t < 0 ? 0 : (len / tc) * Math.min(t, tc) + slide(t - tc);
+          return [way[0] * d, way[1] * d];
+        };
+        const f = side === 0 ? 1 : -1;
+        const v = [-3 * way[1], 0, 14];
+        let fired = false;
+        run(`${CHARACTERS[c].name} ${side ? 'cpu' : 'you'} dive`, rig(c, side), {
+          from: -0.5, to: tc + 2, hitAt: tc, root, dive: true,
+          // relative to the player, as `run` wants it
+          ball: (t) => {
+            const [x, z] = root(t);
+            const s = t - tc;
+            const [vx, vz] = s <= 0 ? [v[0], v[2]] : [0, -12];
+            return [at[0] + vx * s - x, Math.max(0.04, y - (s <= 0 ? 0 : -3 * s + 4.9 * s * s)), at[2] + vz * s - z];
+          },
+          event: (t, a) => { if (!fired && t >= 0) { fired = true; a.startDive(way, at, tc); } },
+        });
+      }
+    }
   }
 }
 

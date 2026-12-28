@@ -162,6 +162,7 @@ sound('net-tape', [synth.renderNet(true, 0.6, { sr: SR })], SR, { ms: [3, 150], 
 sound('net-body', [synth.renderNet(false, 0.6, { sr: SR })], SR, { ms: [15, 250], within: [80, 4000] });
 sound('squeak', [synth.renderSqueak({ sr: SR })], SR, { ms: [30, 170], within: [700, 7000] });
 sound('slide', [synth.renderSlide({ sr: SR })], SR, { ms: [80, 400], within: [400, 8000], start: 80 });
+for (const seed of [1, 2]) sound('fall', [synth.renderFall({ sr: SR, seed })], SR, { ms: [40, 260], within: [50, 1200], start: 14 });
 sound('toss', [synth.renderToss({ sr: SR })], SR, { ms: [20, 120], within: [500, 6000], start: 40 });
 sound('grunt', [synth.renderGrunt(0.7, { sr: SR })], SR, { ms: [60, 350], within: [120, 3000], start: 40 });
 sound('applause', drain(synth.renderApplause(1, { sr: 32000 })), 32000, { ms: [1200, 3400], within: [500, 6000], start: 900 });

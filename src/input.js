@@ -122,6 +122,7 @@ export function createInput(onFirstInput) {
     goOn() {
       return ['KeyZ', 'KeyX', 'KeyC', 'KeyV', 'KeyS', 'Enter', 'Space', 'Escape', 'TouchShot'].some((c) => pressed.has(c));
     },
+    any() { return pressed.size > 0; },
     dropShots() { // forget every press but Escape
       for (const c of [...pressed]) if (c !== 'Escape') pressed.delete(c);
     },

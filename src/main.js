@@ -7,6 +7,7 @@ import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import * as logic from '../_build/js/release/build/logic/game/game.js';
 import { buildLights } from './court.js';
+import { createArrival } from './arrival.js';
 import { createCameraRig } from './camera.js';
 import { createInput } from './input.js';
 import { createGamepad } from './gamepad.js';
@@ -26,6 +27,7 @@ const ASSIST_LEVELS = ['off', 'on'];
 const HAND_KEY = 'playingHand';
 const HANDS = ['right', 'left'];
 const VIEW_KEY = 'cameraView';
+const SETUP_KEY = 'matchSetup';
 const VIEWS = { court: 'COURT VIEW', high: 'HIGH VIEW', eye: 'EYE LEVEL' };
 
 registerPWA();
@@ -136,7 +138,11 @@ const ui = createUI({
   settings: immSettings,
   onSetting: applyImmSetting,
 });
-const render = createRenderHost(scene, audio);
+const render = createRenderHost(scene, audio, (side) => {
+  if (side !== 0) return;
+  input.haptic(80);
+  if (!reducedMotion) cameraRig.kick(-0.7);
+});
 const quality = createQuality(({ pixelRatio, crowd }) => {
   const ratio = Math.min(window.devicePixelRatio, pixelRatio);
   renderer.setPixelRatio(ratio);
@@ -144,6 +150,9 @@ const quality = createQuality(({ pixelRatio, crowd }) => {
   render.setCrowdDetail(crowd);
 }, window.devicePixelRatio);
 const cameraRig = createCameraRig(camera, render);
+const arrival = createArrival(camera);
+let arrived = false; // once per visit is enough
+let setup = ''; // "difficulty,style,games" of the match about to start; '' = practice
 const minimap = createMinimap();
 
 // --- instant replay (immersion 04 §4.1) + highlight reel (06 §6.8) ---
@@ -162,7 +171,9 @@ document.body.appendChild(replayBadge);
 // --- replay export / share (immersion 07 §7.3) ---
 const CLIP_FRAMES = 190; // ~3.2 s, the last 0.8 s of it after the point
 const REEL_CLIPS = 3;
-const isNotable = (h) => h.isBreak || h.isSet || h.isMatch || h.rallyLen >= 8;
+const BEFORE_DIVE = 50; // rows
+const DIVE_FRAMES = 300; // most of a clip that shows a dive, rows
+const isNotable = (h) => h.isBreak || h.isSet || h.isMatch || h.rallyLen >= 8 || h.dive !== null;
 let tapped = false; // the court was tapped (skips a replay)
 renderer.domElement.addEventListener('pointerdown', () => { tapped = true; });
 let mediaRecorder = null;
@@ -190,6 +201,8 @@ function flashClipMsg(text) {
 
 // latest notable-point descriptor (consumed by replay / highlight features)
 let lastHighlight = null;
+let dive = null; // the last one of this rally: { side, at (row), met }
+let clapped = ''; // the stands have clapped for a point of this game / of the match
 
 // The sounds of the ball are noted down for the replay as they are played.
 const hear = (name, args) => { if (replaysEnabled) replay.heard(name, args); };
@@ -197,10 +210,24 @@ const heardAudio = Object.create(audio);
 for (const name of ['sfxHit', 'sfxBounce', 'sfxNet']) {
   heardAudio[name] = (...args) => { audio[name](...args); hear(name, args); };
 }
+const plainHit = heardAudio.sfxHit;
+heardAudio.sfxHit = (...args) => {
+  plainHit(...args);
+  if (dive && !dive.met) { // it came back after all
+    dive.met = true;
+    audio.crowdGasp(true);
+    render.crowdReact('gasp');
+  }
+};
 
 // quiet stands = the ball is in play
-heardAudio.crowdHush = (on) => { audio.crowdHush(on); ui.setInPlay(on); };
+heardAudio.crowdHush = (on) => {
+  audio.crowdHush(on);
+  ui.setInPlay(on);
+  if (on) { render.hushCrowd(); dive = null; }
+};
 
+let diveCueWas = 0;
 const host = {
   render,
   audio: heardAudio,
@@ -229,6 +256,22 @@ const host = {
       if (HANDS.includes(hand)) localStorage.setItem(HAND_KEY, hand);
     } catch { /* localStorage unavailable */ }
   },
+  loadSetup() {
+    try { return localStorage.getItem(SETUP_KEY) || ''; } catch { return ''; }
+  },
+  saveSetup(s) {
+    setup = s;
+    try { localStorage.setItem(SETUP_KEY, s); } catch { /* localStorage unavailable */ }
+  },
+  dive(side, dx, dz, x, y, z, t) {
+    render.dive(side, dx, dz, x, y, z, t);
+    dive = { side, at: replay.rows(), met: false };
+  },
+  diveCue(level) {
+    render.setDiveCue(level);
+    if (level > 0 && diveCueWas === 0) audio.sfxDiveCue();
+    diveCueWas = level;
+  },
   loadView() {
     try { return localStorage.getItem(VIEW_KEY) || ''; } catch { return ''; }
   },
@@ -249,6 +292,16 @@ const host = {
     if (mediaRecorder && mediaRecorder.state !== 'inactive') mediaRecorder.stop();
     replayState = null;
     replayBadge.style.display = 'none';
+    clapped = '';
+    dive = null;
+    diveCueWas = 0;
+    if (setup && !arrived && !reducedMotion) {
+      arrival.start();
+      tapped = false;
+      ui.arrival(setup);
+    }
+    arrived = arrived || !!setup;
+    setup = '';
   },
   // ---- presentation / drama signals (immersion 06 §6.0), fanned out ----
   onPointSituation(kind) {
@@ -258,6 +311,12 @@ const host = {
     ui.setInPlay(false);
     render.settle();
     cameraRig.cut();
+    // the first match point, and the first break point of a game
+    const once = kind === 'match' ? 'match' : kind === 'break' ? `break ${ui.games()}` : '';
+    const clap = !!once && !clapped.includes(`${once};`) && !reducedMotion;
+    if (clap) clapped += `${once};`;
+    audio.crowdReady(clap);
+    if (clap) render.clapAlong();
   },
   onTension(v) {
     audio.setTension(v);
@@ -271,7 +330,10 @@ const host = {
     }
   },
   onPointHighlight(winner, isBreak, isSet, isMatch, rallyLen) {
-    lastHighlight = { winner, isBreak, isSet, isMatch, rallyLen };
+    // won after a dive, not so long ago that a clip could not show both
+    const recent = dive && replay.rows() - dive.at + (REPLAY_DELAY * 60) + BEFORE_DIVE <= DIVE_FRAMES;
+    const saved = recent && dive.met && dive.side === winner ? dive.at : null;
+    lastHighlight = { winner, isBreak, isSet, isMatch, rallyLen, dive: saved };
     pendingReplay = REPLAY_DELAY;
   },
   // ball into a wall, `speed` m/s straight into it
@@ -334,10 +396,19 @@ const willReplay = () => replaysEnabled && !reducedMotion && !!lastHighlight
 function keepHighlight() {
   if (!replaysEnabled || !lastHighlight || !isNotable(lastHighlight) || replay.frames() < 60) return;
   const h = lastHighlight;
-  const rank = (h.isMatch ? 100 : h.isSet ? 80 : h.isBreak ? 50 : 0) + h.rallyLen;
-  highlights.push({ clip: replay.snapshot(CLIP_FRAMES), rank, order: highlightNo++ });
+  const rank = (h.isMatch ? 100 : h.isSet ? 80 : h.isBreak ? 50 : 0) + (h.dive === null ? 0 : 30) + h.rallyLen;
+  highlights.push({ clip: clipOf(h), rank, order: highlightNo++ });
   highlights.sort((a, b) => b.rank - a.rank || b.order - a.order);
   highlights.length = Math.min(highlights.length, REEL_CLIPS);
+}
+// the last seconds, or, from a little before it, the dive that saved the point
+function clipOf(h) {
+  if (h.dive === null) return replay.snapshot(CLIP_FRAMES);
+  const since = replay.rows() - h.dive;
+  const clip = replay.snapshot(Math.max(CLIP_FRAMES, since + BEFORE_DIVE));
+  const at = clip.frames - since;
+  if (at >= 0) clip.slow = [at, at + 50];
+  return clip;
 }
 let highlightNo = 0;
 // the best moments in the order they were played
@@ -350,7 +421,7 @@ const reel = () => highlights.slice().sort((a, b) => a.order - b.order).map((h) 
 function maybeStartReplay() {
   if (!willReplay()) return;
   if (lastHighlight.isMatch && highlights.length > 1) startPlayback(reel(), '★ MATCH HIGHLIGHTS');
-  else startPlayback([replay.snapshot(CLIP_FRAMES)], '● REPLAY');
+  else startPlayback([clipOf(lastHighlight)], '● REPLAY');
 }
 
 function startPlayback(clips, badge, onEnd = null) {
@@ -469,9 +540,11 @@ function runReplayFrame(dt) {
   input.endFrame();
   tapped = false;
   rs.wall += dt;
+  const slow = rs.clips[rs.ci].slow;
+  rs.speed = slow && rs.t * 60 >= slow[0] && rs.t * 60 < slow[1] ? 0.3 : 0.5;
   rs.t += dt * rs.speed;
   if (rs.t * 60 >= rs.clips[rs.ci].frames && !nextClip()) { endReplay(); return; }
-  if (rs.wall > 24) { endReplay(); return; } // absolute safety cap
+  if (rs.wall > 13 * rs.clips.length) { endReplay(); return; } // absolute safety cap
   const clip = rs.clips[rs.ci];
   const at = rs.t * 60;
   const row = clip.at(at);
@@ -485,28 +558,43 @@ function runReplayFrame(dt) {
   renderScene();
 }
 
+function endArrival() {
+  arrival.stop();
+  ui.arrival('');
+  input.dropShots(); // what was pressed to skip it is not a serve
+  tapped = false;
+  quality.restart();
+}
+
 function frame(now) {
   requestAnimationFrame(frame);
   // (not during playback: a clip being recorded must keep its size)
-  if (render.isActive() && !replayState) quality.frame((now - last) / 1000);
+  if (render.isActive() && !replayState && !arrival.on) quality.frame((now - last) / 1000);
   const dt = Math.min((now - last) / 1000, 0.1);
   last = now;
   gamepad.poll(now);
 
   if (replayState) { runReplayFrame(dt); return; }
 
-  logic.handleInput();
+  arrival.release();
+  if (arrival.on && (input.any() || tapped)) endArrival(); // Escape still pauses
+  if (!arrival.on) logic.handleInput();
   // Approach slow-motion: scale simulated time (not the camera or physics
   // step) so the ball gives the player more real milliseconds to react.
   const sdt = dt * logic.getTimeScale(dt);
-  acc += sdt;
+  if (!arrival.on) acc += sdt; // the match waits for the players to walk on
   while (acc >= DT) {
     logic.fixedUpdate(DT);
     acc -= DT;
   }
   logic.setBlend(acc / DT);
   logic.frameUpdate(sdt);
-  render.tick(sdt);
+  if (arrival.on) {
+    arrival.aim(dt);
+    if (!arrival.on) endArrival();
+  }
+  if (arrival.on) render.holdServe(); // the ball is bounced once somebody can watch
+  if (!ui.isPaused()) render.tick(sdt);
   input.endFrame();
   // record render state for instant replay (skipped while replaying or paused)
   if (replaysEnabled && render.isActive() && !ui.isPaused()) {

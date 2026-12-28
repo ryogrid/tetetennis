@@ -45,7 +45,7 @@ The home screen offers two modes:
 
 - **Match** — a scored singles set against the CPU. Choose the difficulty, the
   CPU's playing style, set length, assist level and the **hand you play with** (right by
-  default, or left; kept for next time, also in practice), then start. The style changes what
+  default, or left; also in practice), then start. All of it is kept for next time. The style changes what
   the CPU decides, not how well it runs or hits:
   - **Baseliner** trades strokes from the baseline and never comes in by choice.
   - **All-Rounder** (default) comes to the net when it sees a chance.
@@ -66,6 +66,7 @@ The home screen offers two modes:
 |---|---|
 | Move | Arrow keys — you strafe facing forward; diagonals combine (e.g. up+left). You start and stop at once |
 | Stroke | Press Z/J (flat), X/K (topspin), C/L (slice), V (drop), S (lob) to hit — **no charge needed for a solid shot**. **Hold** to charge for extra pace (a bonus on top), and release in the sweet spot for a **Perfect Hit**. Longer charge = more power with no downside |
+| Dive | A tap on a stroke at full run while the **dashed ring** shows. Also works by letting go of a loaded stroke within a moment of running |
 | Serve | Space to toss, then Z/X/C (flat / kick / slice) when the **power meter** is in the green band; overpowering it is fast but wild |
 | Aim | hold a direction **at the moment you release** — works for strokes and serves (left/right = sides, up = deep, down = short) |
 | Camera | **B** goes round three views: **court** (behind and above you, like television; default), **high** (bird's-eye) and **eye level**. The choice is remembered |
@@ -106,6 +107,7 @@ with both hands):
 ### Reading the screen
 
 - The camera sits behind and above your player, facing the court. You wear green, the CPU red.
+- The first match of a visit opens with a short look round the stadium; any key or tap skips it.
 - After a game, an ace or a long rally that you win, the picture may cut to the winner, and big points are
   replayed in slow motion. Both can be turned off in the settings (⚙).
 - **Yellow ring** — where the incoming ball will land.
@@ -127,6 +129,9 @@ with both hands):
 - **Contact note** — after your stroke the top line shows the shot and its pace, and under it
   what cost you most: `EARLY`, `LATE`, `STRETCHED`, `HIGH`, `LOW`, `FAST BALL`, `FRAME` or
   `HELD TOO LONG`. A swing at nothing shows `MISS` with the reason.
+- **Dashed ring** (with a short rising sound) — running on will not get you to this ball, but a **dive** will: dim =
+  in a moment, bright = now. A tap in the dim ring dives as soon as it is possible. What comes back is a floating
+  slice (or a lob, with LOB chosen), and then you lie on the ground for a good second. The CPU dives by the same rules.
 - **Between points** — a shot key, Enter or SHOT goes on to the next point, and skips a replay.
 - **Open-court highlight** — a translucent patch marks the side the CPU has
   vacated; aim there for a winner.
@@ -192,7 +197,8 @@ proportionally lower. Flat and slice balls lose horizontal speed at the bounce,
 and a heavily overspun topspin ball can even kick forward — all verified by
 `moon test` (the physics checks are ported into `logic/physics`).
 
-The court, net, ball and spectators are generated in code too (`src/court/`,
+The umpire, the ball kids and the benches (`src/court/officials.js`) are part of the same picture as the
+spectators and have no effect on play. The court, net, ball and spectators are generated in code too (`src/court/`,
 `src/entities/ball.js`), with no model or picture files. The net's top edge follows the
 height the physics uses. To keep it cheap, everything that can share a draw call does, the
 spectators move in the vertex shader, and only those near the camera are detailed.
@@ -215,7 +221,7 @@ every stroke headless and checks contact, foot sliding and joint limits.
 ## Difficulty
 
 Pick **Easy / Normal / Hard** on the setup screen. Difficulty changes only the
-CPU's brain — reaction time, read accuracy, swing timing, serve toss quality, a
+CPU's brain — reaction time, read accuracy, swing timing, serve toss quality, how often it dives, a
 touch of foot speed and, above all, how it thinks — never the player model stats.
 Easy hits down the middle, misjudges some balls and tightens up on big points.
 Normal plays combinations now and then and starts to notice your weaker side.

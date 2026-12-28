@@ -14,7 +14,7 @@
 import racketUrl from './sound/tennis-racket1.mp3?url';
 import {
   SHOT_TYPES, renderHit, renderBounce, renderNet, renderStep, renderLanding, renderSqueak, renderSlide,
-  renderWall, wallGain, renderToss, renderGrunt, renderApplause, renderCrowdVoices, renderMurmur, renderCourtEcho,
+  renderWall, wallGain, renderToss, renderGrunt, renderApplause, renderCrowdVoices, renderMurmur, renderCourtEcho, renderClapAlong, renderFall,
 } from './sound/synth.js';
 
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
@@ -83,6 +83,7 @@ export function createAudio() {
       case 'net': return [2, (o) => renderNet(a === 'tape', power, o)];
       case 'step': return [6, (o) => renderStep(a, power, o)];
       case 'land': return [3, (o) => renderLanding(a, power, o)];
+      case 'fall': return [2, (o) => renderFall(o)];
       case 'squeak': return [6, (o) => renderSqueak(o)];
       case 'slide': return [2, (o) => renderSlide(o)];
       case 'toss': return [2, (o) => renderToss(o)];
@@ -180,11 +181,12 @@ export function createAudio() {
     warm([
       ...hitKeys(), ...each(['bounce'], ['hard'], [0, 1, 2]), ...each(['step'], ['hard'], [0, 1, 2]),
       ...each(['land'], ['hard'], [0, 1, 2]), ...each(['net'], ['tape', 'body'], [0, 1, 2]),
-      ...each(['wall'], [0, 1, 2]), 'squeak', 'toss', 'grunt/you', 'grunt/cpu',
+      ...each(['wall'], [0, 1, 2]), 'squeak', 'fall', 'toss', 'grunt/you', 'grunt/cpu',
     ]);
     warmCrowd('murmur', renderMurmur, 22050);
     warmCrowd('applause', (o) => renderApplause(1, o), 32000);
     warmCrowd('clapping', (o) => renderApplause(0.3, o), 32000);
+    warmCrowd('together', renderClapAlong, 32000);
     for (const kind of ['groan', 'cheer', 'ooh']) warmCrowd(kind, (o) => renderCrowdVoices(kind, o), 22050);
     pump();
   }
@@ -300,6 +302,7 @@ export function createAudio() {
   let crowdLevel = 0.5; // the setting: 0 off, 0.5 normal, 1 loud; covers the whole crowd
   let quiet = false; // the sounds being played belong to a replay
   let hushed = false; // a point is being played
+  let ready = false; // the players are in place for the next one
   let strokes = 0; // in the current rally
   let wallAt = -1; // when a ball last hit a wall
   let gaspAt = -10;
@@ -309,7 +312,7 @@ export function createAudio() {
   function setBed(soon = 0.6) {
     if (!ambientNodes) return;
     const long = hushed ? Math.min(0.8, Math.max(0, strokes - 5) * 0.12) : 0; // a long rally stirs them
-    const level = BED * 2 * crowdLevel * (1 + tensionLevel * 0.8) * (hushed ? 0.4 + long : 1.25);
+    const level = BED * 2 * crowdLevel * (1 + tensionLevel * 0.8) * (hushed ? 0.4 + long : ready ? 0.75 : 1.25);
     ambientNodes.g.gain.setTargetAtTime(level, ctx.currentTime, soon);
   }
   function setTension(v) { tensionLevel = clamp(v || 0, 0, 1); setBed(); }
@@ -320,21 +323,33 @@ export function createAudio() {
   // cheered dies away; they are free to talk again when the point is over.
   function crowdHush(on) {
     hushed = on;
+    ready = false;
     strokes = 0;
     if (!ctx) return;
     setBed(on ? 0.35 : 0.5);
-    if (on) {
-      const t = ctx.currentTime;
-      for (const g of voices) g.gain.setTargetAtTime(0.0001, t, 0.18);
-      voices = [];
-    }
+    if (on) fadeVoices(0.18);
+  }
+  function fadeVoices(soon) {
+    const t = ctx.currentTime;
+    for (const g of voices) g.gain.setTargetAtTime(0.0001, t, soon);
+    voices = [];
+  }
+  // The players take their places: half way to silence, so that the bouncing of
+  // the ball is heard. `clap`: first the stands clap in time (it lasts CLAPS).
+  function crowdReady(clap) {
+    ready = true;
+    if (!ctx) return;
+    setBed(0.5);
+    fadeVoices(0.4);
+    if (clap) playCrowd('together', 0.42, 0.25);
   }
 
   // A close thing in a rally. They do not gasp every time, nor twice in a row.
-  function crowdGasp() {
-    if (!ctx || ctx.currentTime - gaspAt < 4 || Math.random() > 0.55) return;
+  // Something nobody expected (`sure`) always gets one.
+  function crowdGasp(sure = false) {
+    if (!ctx || (sure !== true && (ctx.currentTime - gaspAt < 4 || Math.random() > 0.55))) return;
     gaspAt = ctx.currentTime;
-    playCrowd('ooh', 0.13, 0.15);
+    playCrowd('ooh', sure === true ? 0.24 : 0.13, 0.15);
   }
 
   // Let a ball that just hit the wall be heard before anybody reacts to it.
@@ -435,6 +450,18 @@ export function createAudio() {
     });
   }
 
+  // A diving player hits the ground. It is the only sign at the far end: it carries.
+  function sfxFall(x, z) {
+    if (!ctx || !footstepsEnabled) return;
+    play(take('fall'), { gain: 0.42, x, z, rate: around(0.06), wet: 0.7, carry: 60 });
+  }
+
+  // The server's ball on the court before the toss.
+  function sfxServeBall(x, z) {
+    if (!ctx) return;
+    play(take('bounce/hard/0'), { gain: 0.13, x, z, rate: around(0.03), wet: 1.1, carry: 40 });
+  }
+
   // Clay slide: grit under the sole for a sliding stop.
   function sfxSlide(speed, x, z) {
     if (!ctx || !footstepsEnabled) return;
@@ -483,6 +510,7 @@ export function createAudio() {
       lfo.start();
       ambientNodes = { src, lp, g, lfo };
       hushed = false;
+      ready = false;
       setBed(1.5); // fade in
     } else {
       if (!ambientNodes) return;
@@ -556,6 +584,24 @@ export function createAudio() {
     osc.stop(t + 0.08);
   }
 
+  // A dive will get this one: two soft notes going up, unlike the reach alert.
+  function sfxDiveCue() {
+    if (!ctx) return;
+    const t = ctx.currentTime;
+    [523, 784].forEach((f, i) => {
+      const osc = ctx.createOscillator();
+      osc.type = 'triangle';
+      osc.frequency.value = f;
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.0001, t + i * 0.06);
+      g.gain.exponentialRampToValueAtTime(0.09, t + i * 0.06 + 0.006);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + i * 0.06 + 0.09);
+      osc.connect(g).connect(rest);
+      osc.start(t + i * 0.06);
+      osc.stop(t + i * 0.06 + 0.1);
+    });
+  }
+
   // Perfect hit: the sound of the strings carries it; only a hint of a chime on top.
   function sfxPerfect() {
     if (!ctx) return;
@@ -579,6 +625,7 @@ export function createAudio() {
     initAudio,
     sfxHit, sfxBounce, sfxCrowd, sfxNet, sfxOut, sfxFault,
     sfxToss, sfxMenu, sfxConfirm, sfxReachAlert, sfxPerfect,
+    sfxFall, sfxServeBall, sfxDiveCue, crowdReady,
     ambient, setCrowdLevel, crowdHush, crowdGasp, setAwake, sfxWall, sfxFootstep, sfxLanding, sfxSlide,
     sfxGrunt, setGrunts, setFootsteps, setTension, getTension,
     sfxCrowdReact, replaySound,

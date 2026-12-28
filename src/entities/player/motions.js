@@ -38,7 +38,7 @@ export const READY = {
 
 // Monotone cubic (Fritsch-Carlson): smooth, never overshoots a key, and a value
 // repeated on two keys stays perfectly still between them (planted feet).
-function track(ps, vs) {
+export function track(ps, vs) {
   const n = ps.length;
   if (n === 1) return () => vs[0];
   const d = [];

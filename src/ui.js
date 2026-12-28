@@ -403,6 +403,14 @@ body.touch-ui #hitquality { display: none; }
   100% { transform: scale(1); text-shadow:none; }
 }
 /* BREAK / MATCH POINT moment overlay (immersion 06 §6.2) */
+#arrival { position:fixed; left:50%; bottom:13%; transform:translateX(-50%); display:none; z-index:41; width:max-content; max-width:92vw;
+  padding:12px 26px; border-radius:12px; background:rgba(10,16,30,.78); color:#fff; font-size:22px; text-align:center; }
+#arrival b { font-weight:800; letter-spacing:1px; }
+#arrival em { font-style:normal; margin:0 14px; color:#9fb4c8; font-size:16px; }
+#arrival span { display:block; margin-top:4px; font-size:14px; color:#bcd; letter-spacing:.5px; }
+#arrival .shirt { display:inline-block; width:12px; height:12px; border-radius:3px; margin-right:8px; }
+body.arriving #arrival { display:block; }
+body.arriving #scoreboard, body.arriving #controls, body.arriving #shotbar, body.arriving #touchui, body.arriving #guide-hint { visibility:hidden; }
 #bigmoment { position:fixed; top:23%; left:50%; transform:translateX(-50%); z-index:40;
   font:800 40px sans-serif; letter-spacing:3px; pointer-events:none; display:none;
   text-shadow:0 2px 12px rgba(0,0,0,.8); animation: bmIn 2.2s ease forwards; }
@@ -561,6 +569,7 @@ export function createUI({ onVirtualKey, onMoveAxis, onSelectShot, settings, onS
   els.scoreboard = div('scoreboard', hud);
   els.banner = div('banner', hud);
   els.bigmoment = div('bigmoment', hud);
+  els.arrival = div('arrival', hud);
   els.hawkeye = div('hawkeye', hud);
   els.caption = div('caption', hud);
   els.intro = div('intro', hud);
@@ -602,6 +611,7 @@ export function createUI({ onVirtualKey, onMoveAxis, onSelectShot, settings, onS
     }
     els.controls.innerHTML =
       `<b>Move</b>: ${on ? 'left stick or cross' : 'arrow keys'}<br>` +
+      `<b>Dive</b>: tap a shot at full run when the dashed ring shows<br>` +
       `<b>Hit</b>: hold a shot ${on ? 'button' : 'key'}, release when the ball is beside you. Holding longer adds pace<br>` +
       `<b>Aim</b>: push ${on ? 'the stick' : 'an arrow key'} the way the ball should go as you release<br>` +
       `<b>Serve</b>: press ${b.flat}, ${b.topspin} or ${b.slice} to toss, again when the meter is green<br>` +
@@ -1092,7 +1102,7 @@ export function createUI({ onVirtualKey, onMoveAxis, onSelectShot, settings, onS
     prevScore.shown = false; // don't animate the opening 0-0 of a new match
     els.scoreboard.style.display = 'block';
     applyTouchVisibility();
-    maybeShowCamHint();
+    if (!document.body.classList.contains('arriving')) maybeShowCamHint();
   }
 
   function hideHUD() {
@@ -1167,6 +1177,17 @@ export function createUI({ onVirtualKey, onMoveAxis, onSelectShot, settings, onS
       els.bigmoment.style.display = 'none';
     }
   }
+  // The strip shown while the picture comes down into the stadium; '' takes it away.
+  function arrival(setup) {
+    document.body.classList.toggle('arriving', !!setup);
+    if (!setup) { maybeShowCamHint(); return; }
+    dismissToast();
+    const [difficulty, style, games] = setup.split(',').map(Number);
+    els.arrival.innerHTML = `<b><i class="shirt" style="background:${SHIRTS[0]}"></i>Player</b><em>vs</em>`
+      + `<b><i class="shirt" style="background:${SHIRTS[1]}"></i>Opponent</b>`
+      + `<span>${[DIFFICULTIES[difficulty].name, CPU_STYLES[style].name].join(' &middot; ')} &middot; first to ${[2, 4, 6][games]} games</span>`;
+  }
+  const dismissToast = () => { els.toast.style.opacity = 0; };
   function getSituation() { return currentSituation; }
 
   // Accessibility: reduced-motion toggle + brief captions for audio-only events,
@@ -1406,6 +1427,7 @@ export function createUI({ onVirtualKey, onMoveAxis, onSelectShot, settings, onS
     gauge, hideGauge,
     hitQuality, hideHitQuality,
     moveHint, hideMoveHint,
+    arrival, games: () => `${prevScore.gp}-${prevScore.gc}`,
     pointSituation, getSituation, hawkEye,
     setReducedMotion, caption,
     setPad, setInPlay, isInPlay: () => inPlay, screen, pressQuit, closeIntro: () => closeIntro(),

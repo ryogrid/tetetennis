@@ -10,6 +10,8 @@ import * as THREE from 'three';
 import { mergeGeometries, mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { merge, box, bar, paint, seeded } from './geometry.js';
 import { WALL } from './walls.js';
+import { CLAPS } from '../sound/synth.js';
+import { KIDS, UMPIRE, officialParts } from './officials.js';
 
 const ROWS = 8;
 const TREAD = 0.85;     // depth of a row (m)
@@ -82,7 +84,8 @@ function limb(a, b, ra, rb, sides) {
 }
 
 // Sitting at the origin, facing +z; y = 0 is the seat.
-function figure(detailed) {
+// `crouching`: down on one knee instead, y = 0 the hips.
+function figure(detailed, crouching = false) {
   const s = detailed ? 8 : 5;
   const l = detailed ? 5 : 3;
   const parts = [];
@@ -114,6 +117,15 @@ function figure(detailed) {
     parts.push(part(limb([x * 0.195, 0.44, 0.01], [x * 0.225, 0.2, 0.06], 0.052, 0.042, l), SHIRT, arm));
     parts.push(part(limb([x * 0.225, 0.2, 0.06], [x * 0.09, 0.13, 0.3], 0.038, 0.03, l), SKIN, arm));
     if (detailed) parts.push(part(new THREE.OctahedronGeometry(0.043, 0).translate(x * 0.075, 0.13, 0.33), SKIN, arm));
+    if (crouching) { // the right foot in front, the left knee on the court
+      const [knee, ankle, toe] = x > 0
+        ? [[0.12, 0.04, 0.4], [0.12, -0.33, 0.36], [0.12, -0.365, 0.42]]
+        : [[-0.12, -0.36, 0.12], [-0.12, -0.32, -0.3], [-0.12, -0.34, -0.36]];
+      parts.push(part(limb([x * 0.09, 0.02, 0], knee, 0.088, 0.064, l), TROUSERS));
+      parts.push(part(limb(knee, ankle, 0.062, 0.042, l), SKIN));
+      parts.push(part(new THREE.BoxGeometry(0.085, 0.07, 0.24).translate(...toe), SHOE));
+      continue;
+    }
     parts.push(part(limb([x * 0.09, 0.06, 0.02], [x * 0.115, 0.075, 0.44], 0.088, 0.066, l), TROUSERS));
     if (detailed) {
       parts.push(part(limb([x * 0.115, 0.09, 0.43], [x * 0.12, -0.38, 0.4], 0.062, 0.042, l), TROUSERS));
@@ -145,7 +157,7 @@ function crowdMaterial(uniforms) {
       attribute vec3 aPart;   // kind, arm side, head (2 = long hair)
       attribute vec4 aLook;   // skin, hair, legs (packed colours), phase
       attribute vec3 aBuild;  // hair style, liveliness, shade
-      uniform float uTime, uCheer;
+      uniform float uTime, uCheer, uTogether, uBeat; // applause; clapping in time, 1 = palms meet
       uniform vec3 uBall;
       varying vec3 vCloth;
       vec3 unpack(float v) { return vec3(floor(v / 65536.0), mod(floor(v / 256.0), 256.0), mod(v, 256.0)) / 255.0; }
@@ -162,10 +174,10 @@ function crowdMaterial(uniforms) {
       if (kind > 1.5 && kind < 2.5 && aPart.z < 1.5) P = mix(P, headC, bald);
       if (kind > 3.5 && kind < 4.5) P = mix(headC, P, cap);
       // applause: the forearms come up and the hands meet, each at their own pace
-      float clap = uCheer * smoothstep(0.15, 0.5, life);
+      float clap = max(uCheer, uTogether) * smoothstep(0.15, 0.5, life);
       if (aPart.y != 0.0) {
         float reach = smoothstep(0.42, 0.14, P.y); // 0 at the shoulder, 1 at the hand
-        float beat = 0.5 + 0.5 * sin(uTime * (17.0 + 5.0 * life) + ph * 40.0);
+        float beat = mix(0.5 + 0.5 * sin(uTime * (17.0 + 5.0 * life) + ph * 40.0), uBeat, uTogether);
         float fore = smoothstep(0.08, 0.28, P.z);
         P.y += clap * reach * (0.16 + 0.10 * fore);
         P.z += clap * reach * 0.05;
@@ -276,7 +288,7 @@ export function buildCrowd() {
   const rnd = seeded(714);
   const pick = (list) => list[(rnd() * list.length) | 0];
   const uniforms = {
-    uTime: { value: 0 }, uCheer: { value: 0 }, uBall: { value: new THREE.Vector3() },
+    uTime: { value: 0 }, uCheer: { value: 0 }, uTogether: { value: 0 }, uBeat: { value: 0 }, uBall: { value: new THREE.Vector3() },
   };
 
   const sideLen = SIDE_END - FAR_Z;
@@ -309,6 +321,14 @@ export function buildCrowd() {
     }
   });
 
+  for (const g of officialParts()) concrete.push(g);
+  // the umpire is one more seated figure, in the nearest block of the left stand
+  blocks.get('0trueb').people.push({ p: new THREE.Vector3(...UMPIRE.seat), yaw: UMPIRE.yaw, works: true });
+  blocks.set('kids', {
+    near: true, crouching: true, shade: 1,
+    people: KIDS.map(({ at, yaw }) => ({ p: new THREE.Vector3(...at), yaw, works: true, size: 0.86 })),
+  });
+
   const standMesh = new THREE.Mesh(merge(concrete), new THREE.MeshLambertMaterial({ vertexColors: true }));
   group.add(standMesh);
   const seatMesh = new THREE.InstancedMesh(
@@ -320,11 +340,12 @@ export function buildCrowd() {
   const mat = crowdMaterial(uniforms);
   const detailed = figure(true);
   const simple = figure(false);
+  const crouched = figure(true, true);
   const meshes = [];
   const m4 = new THREE.Matrix4();
   const scale = new THREE.Vector3();
   const col = new THREE.Color();
-  for (const { near, shade, people } of blocks.values()) {
+  for (const { near, shade, people, crouching } of blocks.values()) {
     const n = people.length;
     const look = new THREE.InstancedBufferAttribute(new Float32Array(n * 4), 4);
     const build = new THREE.InstancedBufferAttribute(new Float32Array(n * 3), 3);
@@ -336,9 +357,17 @@ export function buildCrowd() {
       g.setAttribute('aBuild', build);
       return g;
     };
-    const geos = [geoFor(near ? detailed : simple), geoFor(simple)];
+    const geos = crouching ? [geoFor(crouched), geoFor(crouched)] : [geoFor(near ? detailed : simple), geoFor(simple)];
     const mesh = new THREE.InstancedMesh(geos[0], mat, n);
-    people.forEach(({ p, yaw }, i) => {
+    people.forEach(({ p, yaw, works, size = 1 }, i) => {
+      if (works) { // in the dark blue of the tournament; they watch, and do not clap
+        m4.compose(p, q.setFromAxisAngle(up, yaw), scale.setScalar(size));
+        mesh.setMatrixAt(i, m4);
+        mesh.setColorAt(i, col.setHex(0x1c3f73));
+        look.setXYZW(i, packed(SKINS[(i * 2 + 1) % SKINS.length]), packed(HAIRS[i % 4]), packed(0x15294a), i * 0.23);
+        build.setXYZ(i, 2, 0.1, 1.25);
+        return;
+      }
       const lean = (rnd() - 0.5) * 0.5; // nobody sits exactly square
       const h = 0.93 + rnd() * 0.15;
       scale.set(h * (0.94 + rnd() * 0.18), h, h);
@@ -355,8 +384,13 @@ export function buildCrowd() {
   }
   let cheer = 0; // how long the applause still goes on (s)
   let calm = false;
+  let together = -1; // s since the clapping in time began; < 0 = no
   return {
     group,
+    /** Everybody claps in time (CLAPS in sound/synth.js, a quarter of a second from now). */
+    clapAlong() { together = 0; },
+    /** The point begins: all hands down. */
+    hush() { together = -1; cheer = 0; },
     /** Applause for `seconds`; it swells and dies away. */
     cheer(seconds) { cheer = Math.max(cheer, seconds); },
     /** Reduced motion: everybody sits still. */
@@ -369,6 +403,14 @@ export function buildCrowd() {
       cheer = Math.max(0, cheer - dt);
       const c = uniforms.uCheer;
       c.value += (Math.min(1, cheer) - c.value) * Math.min(1, dt * 5);
+      const all = uniforms.uTogether;
+      if (together >= 0) {
+        together += dt;
+        const t = together - 0.25;
+        uniforms.uBeat.value = Math.max(...CLAPS.map((at) => 1 - Math.min(1, Math.abs(t - at) / 0.11)));
+        if (t > CLAPS[CLAPS.length - 1] + 0.1) together = -1;
+      }
+      all.value += ((together >= 0 ? 1 : 0) - all.value) * Math.min(1, dt * 6);
       if (ball && ball.active) {
         // eyes lag behind the ball
         const b = uniforms.uBall.value;
@@ -381,6 +423,7 @@ export function buildCrowd() {
       for (const { geos } of meshes) for (const g of geos) g.dispose();
       detailed.dispose();
       simple.dispose();
+      crouched.dispose();
       mat.dispose();
     },
   };

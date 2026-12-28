@@ -19,6 +19,7 @@ import {
 } from './vec.js';
 import { BONES, bindPose } from './body-model.js';
 import { GRIP_ANGLE, RACKET } from './metrics.js';
+import { DIVE_END, DIVE_THUD, divePose } from './dive.js';
 import { CHANNELS, READY, SERVES, TOSS_RELEASE, strokeMotion } from './motions.js';
 
 const G = 9.81;
@@ -34,8 +35,11 @@ const PREPARE_RATE = 4.2; // fastest preparation, phase units per second
 
 // Serve toss, mirroring start_toss in logic/game/game.js.mbt.
 const TOSS_FROM = TOSS_RELEASE;
+const RITUAL_CYCLE = 0.8; // s from one push of the ball to the next
+const RITUAL_BOUNCES = 3;
 const TOSS_OVER = 0.18; // the toss peaks this far above the contact height
 
+const KNEE_R = 0.055; // half as thick as a knee (m)
 const MAX_WRIST = 1.2; // the wrist bends at most ~69 degrees...
 const MAX_RACKET_ANGLE = GRIP_ANGLE + 1.17; // ...then the racket follows the arm
 const cos50 = Math.cos(GRIP_ANGLE);
@@ -85,7 +89,12 @@ export function createAnimator({ metrics: m, side, reach, serveContactHeight }) 
     time: 0,
     prep: { p: -1, fh: true, kind: '' },
     swing: null, // { motion, t, tc, p0, struck, ball }
+    dive: null, // { t, tc, yaw, ball, feet: where they were, thud }
     serve: null, // { t, struck, ball, mo, was, blend }
+    server: false, // has the ball and is about to serve
+    ritual: 0, // s into bouncing the ball
+    held: null, // where that ball is, in player axes on the court
+    tapped: false, // it touched the court in this frame
     waiting: 0, // before the toss: seconds spent in the serve stance, 0 = no
     fade: null, // { from, t, d }
     pose: null,
@@ -98,6 +107,7 @@ export function createAnimator({ metrics: m, side, reach, serveContactHeight }) 
     feet: null,
     touch: null, // per foot: { up, peak } since it last left the court
     flight: 0, landed: 1, // both feet off: how high; seconds since coming down
+    thud: 0, // the body came down on the court in this frame, at so many m/s
     touchdowns: [], // this frame's feet arriving on the court (for the sound)
     grip: { R: null, L: null }, // last frame: where round the handle each hand sat
     elbow: { R: null, L: null }, // ...and where the elbows pointed
@@ -151,6 +161,7 @@ export function createAnimator({ metrics: m, side, reach, serveContactHeight }) 
   function startFade(d) { if (st.pose) st.fade = { from: st.pose, t: 0, d }; }
 
   function startSwing(type, fh, motion) {
+    st.dive = null;
     const mo = strokeMotion(type, fh, motion);
     const ready = st.prep.fh === fh ? st.prep.p : -1;
     // The human's contact is the first moment the ball is in reach inside the
@@ -171,7 +182,7 @@ export function createAnimator({ metrics: m, side, reach, serveContactHeight }) 
     st.lunge = st.shift;
     st.swing = { mo, t: 0, first: true, tc, p0: Math.max(-1, ready), struck: false, ball: null, fh };
     st.serve = null; st.waiting = 0; st.celebrate = null; st.wish = null;
-    st.prep.p = -1;
+    st.prep.p = -1; st.server = false;
   }
 
   function swingPhase(s) {
@@ -236,6 +247,81 @@ export function createAnimator({ metrics: m, side, reach, serveContactHeight }) 
     pr.p += clamp(want - pr.p, -PREPARE_RATE * 0.6 * dt, PREPARE_RATE * dt);
   }
 
+  // --------------------------------------------------------------------- dive
+
+  /** `way`: the unit vector of the flight; `ball`: where it is met; in player axes on the court. */
+  function startDive(way, ball, tc) {
+    startFade(0.09);
+    st.dive = {
+      t: 0, first: true, tc, ball, yaw: Math.atan2(-way[0], -way[1]), feet: { R: { ...st.feet.R }, L: { ...st.feet.L } }, down: false,
+    };
+    st.swing = null; st.serve = null; st.waiting = 0; st.celebrate = null; st.wish = null;
+    st.prep.p = -1; st.split = 0; st.slide = 0;
+    st.gazeHold = { at: ball, t: tc };
+  }
+
+  function endDive() {
+    st.dive = null;
+    startFade(0.12);
+    for (const n of ['R', 'L']) st.feet[n] = { ...st.feet[n], lift: 0, pitch: 0, step: null, air: false };
+    for (const n of ['R', 'L']) st.touch[n] = { up: false, peak: 0 };
+    st.lunge = [0, 0, 0]; st.shift = [0, 0, 0];
+  }
+
+  /** The body of a diving player: nothing of the other layers applies. */
+  function composeDive(dt) {
+    const s = st.dive;
+    s.t += s.first ? dt / 2 : dt; // taken off somewhere inside the first frame
+    s.first = false;
+    const after = s.t - s.tc;
+    if (!s.down && after >= DIVE_THUD) { s.down = true; st.thud = 3; }
+    const p = after < 0 ? s.t / s.tc : 1 + after;
+    const a = divePose(p, s.ball[1]);
+    // back to facing the net while getting up
+    const yaw = s.yaw * (1 - smooth(0.45, DIVE_END - 0.1, after));
+    const q = qAxis([0, 1, 0], yaw);
+    const o = (v) => qRot(q, scale(v, k));
+    let pose = {
+      ...READY,
+      pel: [0, a.h * k - m.hipJointY, 0], prot: [yaw, a.prot[1], 0], crot: a.crot,
+      rh: o(a.rh), rd: qRot(q, a.rd), re: qRot(q, a.re), lh: o(a.lh), le: qRot(q, a.le),
+      grip: 0, lr: 0,
+    };
+    // the strings look at the net as they meet the ball, and at the court afterwards
+    const met = smooth(0.35, 0.9, p) * (1 - smooth(1.02, 1.12, p));
+    pose.rn = norm(mix([-0.3, -0.9, -0.2], [0, 0.3, -1], met));
+    // the racket arm goes for the ball
+    const hand = smooth(0.35, 1, p) * (1 - smooth(1.0, 1.14, p));
+    if (hand > 0) {
+      const ball = toLocal(s.ball);
+      const T = trunk(pose);
+      const S = add(T.chest, qRot(T.qChest, [m.shoulderJointX, m.shoulderJointY - bind.chest.p[1], 0]));
+      const d = norm(mix(pose.rd, norm(sub(ball, S)), hand));
+      pose.rh = mix(pose.rh, addScaled(ball, d, -RACKET.sweet), hand);
+      pose.rd = d;
+    }
+    if (st.fade) {
+      st.fade.t += dt;
+      const u = st.fade.t / st.fade.d;
+      if (u >= 1) st.fade = null;
+      else pose = lerpPose(st.fade.from, pose, smooth(0, 1, u));
+    }
+    st.pose = pose;
+    st.hop = 0;
+    // the feet leave the court with the body and come back under it
+    const free = smooth(0, 0.4, p);
+    for (const [n, at, pitch, sx] of [['R', a.fr, a.pr, 1], ['L', a.fl, a.pl, -1]]) {
+      const was = s.feet[n];
+      const w = o(at);
+      st.feet[n] = {
+        x: lerp(was.x, st.root[0] + w[0], free), z: lerp(was.z, st.root[1] + w[2], free),
+        yaw: was.yaw + wrap(yaw - 0.08 * sx - was.yaw) * free,
+        lift: Math.max(0, lerp(was.lift, w[1], free)), pitch: lerp(was.pitch, pitch, free), step: null, air: true,
+      };
+    }
+    return { pose, hand, contact: Math.abs(after) < 0.02 };
+  }
+
   // -------------------------------------------------------------------- serve
 
   function updateServe(dt) {
@@ -260,6 +346,37 @@ export function createAnimator({ metrics: m, side, reach, serveContactHeight }) 
     if (s.struck && s.t - s.t0 > 1.2) { st.serve = null; st.lunge = st.shift; }
     if (!s.struck && s.t > 3) st.serve = null;
   }
+  /**
+   * Before the toss: the free hand pushes the ball down, it comes back, and after
+   * RITUAL_BOUNCES it rests in the hand. Returns where the hand is; sets st.held.
+   */
+  function bounceBall(dt) {
+    const at = [-0.12 * k, 0, -0.56 * k];
+    const was = st.ritual;
+    if (st.waiting > 0.45) st.ritual += dt;
+    const n = Math.floor(st.ritual / RITUAL_CYCLE);
+    st.tapped = false;
+    if (st.waiting <= 0.45 || n >= RITUAL_BOUNCES) return null;
+    const u = st.ritual - n * RITUAL_CYCLE;
+    const low = 0.74 * k;
+    const top = 0.92 * k;
+    const [push, down, up] = [0.13, 0.31, 0.7];
+    let y;
+    if (u < push) y = lerp(top, low, (u / push) ** 2);
+    else if (u < down) { // thrown down at about 3 m/s
+      const t = u - push;
+      const T = down - push;
+      y = low + ((0.035 - low + 0.5 * G * T * T) / T) * t - 0.5 * G * t * t;
+    } else if (u < up) { // and back up into the waiting hand
+      const t = u - down;
+      const T = up - down;
+      y = 0.035 + ((low - 0.035 + 0.5 * G * T * T) / T) * t - 0.5 * G * t * t;
+    } else y = lerp(low, top, smooth(up, RITUAL_CYCLE, u));
+    if (was - n * RITUAL_CYCLE < down && u >= down) st.tapped = true;
+    const palm = u < push || u >= up ? y : lerp(low, low + 0.06, Math.sin((Math.PI * (u - push)) / (up - push)));
+    return { ball: [at[0], y, at[2]], hand: [at[0], palm + 0.055, at[2] + 0.03] };
+  }
+
   function servePhase(s) {
     if (s.struck) {
       const u = clamp((s.t - s.t0) / 0.72, 0, 1);
@@ -373,6 +490,18 @@ export function createAnimator({ metrics: m, side, reach, serveContactHeight }) 
     } else if (st.waiting > 0) {
       const p = -1 + 0.72 * smooth(0, 0.7, st.waiting);
       overlay(SERVES.flat, p, smooth(0, 0.3, st.waiting));
+      const b = bounceBall(dt);
+      const w = smooth(0.2, 0.45, st.waiting) * (b ? 1 : 1 - smooth(0, 0.35, st.ritual - RITUAL_BOUNCES * RITUAL_CYCLE));
+      if (w > 0) { // bent over the ball
+        const lh = b ? b.hand : [-0.12 * k, 0.97 * k, -0.53 * k];
+        pose = { ...pose };
+        pose.lh = mix(pose.lh, lh, w);
+        pose.le = mix(pose.le, [-0.8, 0.1, 0.55], w);
+        pose.lr = lerp(pose.lr, 0.1, w);
+        pose.prot = add(pose.prot, [0.35 * w, 0.2 * w, 0]);
+        pose.crot = add(pose.crot, [0.2 * w, 0.2 * w, 0]);
+      }
+      st.bouncing = b && b.ball;
     } else if (st.prep.p > -0.99) {
       const mo = strokeMotion('topspin', st.prep.fh, st.prep.kind);
       overlay(mo, st.prep.p, smooth(-1, -0.75, st.prep.p));
@@ -799,8 +928,21 @@ export function createAnimator({ metrics: m, side, reach, serveContactHeight }) 
         A = pulled;
       }
     }
-    const knees = add(scale(fwd, 0.65), scale(qRot(T.qPel, [sx * 0.12, 0, -1]), 0.55));
-    const K = hinge(H, A, m.thighLen, m.shinLen, knees);
+    let knees = add(scale(fwd, 0.65), scale(qRot(T.qPel, [sx * 0.12, 0, -1]), 0.55));
+    let K = hinge(H, A, m.thighLen, m.shinLen, knees);
+    if (st.dive && K[1] < KNEE_R * k) { // on the ground the knee gives way outwards
+      const out = qRot(T.qPel, [sx, 0, 0]);
+      const down = knees;
+      let lo = 0;
+      let hi = 1;
+      for (let i = 0; i < 8; i++) {
+        const u = (lo + hi) / 2;
+        const pole = mix(down, add(scale(out, 1.2), [0, 0.5, 0]), u);
+        if (hinge(H, A, m.thighLen, m.shinLen, pole)[1] < KNEE_R * k) lo = u; else hi = u;
+      }
+      knees = mix(down, add(scale(out, 1.2), [0, 0.5, 0]), hi);
+      K = hinge(H, A, m.thighLen, m.shinLen, knees);
+    }
     const up = norm(sub(H, K));
     const qThigh = qFrameYZ(up, scale(perp(knees, up), -1));
     const sUp = norm(sub(K, A));
@@ -822,7 +964,7 @@ export function createAnimator({ metrics: m, side, reach, serveContactHeight }) 
   }
 
   function solve({ pose, feet, shift, contact, hand }, dt) {
-    updateFeet(dt, pose, feet, shift);
+    if (!st.dive) updateFeet(dt, pose, feet, shift);
     // keep the pelvis low enough for a planted wide stance
     if (pose.pel[1] < 0.02) {
       let top = Infinity;
@@ -909,6 +1051,9 @@ export function createAnimator({ metrics: m, side, reach, serveContactHeight }) 
     st.ik.sweet = addScaled(right.target, D, RACKET.sweet);
     st.ik.legs = { R: legR, L: legL };
     st.ik.arms = { R: right, L: left };
+    // the server's ball: on its way to the court and back, or in the hand
+    st.held = !st.server || st.serve || st.dive ? null
+      : toCourt(st.waiting > 0 && st.bouncing ? st.bouncing : add(left.target, [0, 0.0, -0.05]));
   }
 
   /** Racket frame: +y along the shaft, face normal along -z. */
@@ -920,6 +1065,7 @@ export function createAnimator({ metrics: m, side, reach, serveContactHeight }) 
     const base = add(T.chest, qRot(T.qChest, sub(bind.neck.p, bind.chest.p)));
     let at = null;
     if (st.celebrate && st.celebrate.kind === 'down') at = [0.1, 0, -2.2];
+    else if (st.waiting > 0 && st.bouncing) at = scale(st.bouncing, 1);
     else if (st.gazeHold) {
       at = toLocal(st.gazeHold.at);
       st.gazeHold.t -= dt;
@@ -948,9 +1094,11 @@ export function createAnimator({ metrics: m, side, reach, serveContactHeight }) 
     serveContactT,
 
     startSwing,
+    startDive,
     /** The toss goes up for a 'flat', 'topspin' (kick) or 'slice' serve. */
     startServe(kind) {
       startFade(0.07);
+      st.server = false;
       st.lunge = st.shift;
       st.serve = {
         t: 0, struck: false, ball: null, column: null, lastY: TOSS_FROM, mo: SERVES[kind] || SERVES.flat, was: null, blend: 1,
@@ -968,10 +1116,11 @@ export function createAnimator({ metrics: m, side, reach, serveContactHeight }) 
     awaitServe() {
       this.settle();
       if (st.serve && !st.serve.struck) startFade(0.2);
+      if (st.dive) endDive();
       st.serve = null; st.swing = null;
-      st.waiting = 1e-3;
+      st.waiting = 1e-3; st.server = true; st.ritual = 0; st.bouncing = null;
     },
-    splitStep() { if (!st.swing && !st.serve && !st.waiting) st.split = 0.42; },
+    splitStep() { if (!st.swing && !st.serve && !st.waiting && !st.dive) st.split = 0.42; },
     /** 'big', 'point' or, for the one who lost it, 'down'. A stroke still going on is finished first. */
     celebrateNow(kind) { st.wish = { kind, wait: 0 }; },
     /** The next point is being set up: whatever was felt about the last one is over. */
@@ -979,17 +1128,26 @@ export function createAnimator({ metrics: m, side, reach, serveContactHeight }) 
       if (st.celebrate) startFade(0.2);
       st.celebrate = null; st.wish = null;
     },
-    slideNow() { if (!st.swing && !st.serve) st.slide = 0.5; },
+    /** The other one serves. */
+    receive() {
+      if (st.dive) endDive();
+      st.server = false; st.waiting = 0;
+    },
+    /** Not yet: bouncing the ball begins from here again. */
+    holdServe() { if (st.server && !st.serve) { st.waiting = 1e-3; st.ritual = 0; st.bouncing = null; } },
+    slideNow() { if (!st.swing && !st.serve && !st.dive) st.slide = 0.5; },
 
     /** Advance by dt with the player at world (x, z) and the live ball, if any. */
     update(dt, x, z, ball) {
       if (dt <= 0) return;
       st.time += dt;
+      st.thud = 0;
       st.maxSwivel = 32 * dt;
       const r = [x * flip, z * flip];
       if (!st.prev || Math.hypot(r[0] - st.prev[0], r[1] - st.prev[1]) > Math.max(0.6, 14 * dt)) {
         // first frame or a teleport between points
         st.root = r; st.prev = r; st.vel = [0, 0]; st.slow = [0, 0]; st.lean = [0, 0]; st.wish = null;
+        st.dive = null;
         resetFeet();
       }
       const raw = [(r[0] - st.prev[0]) / dt, (r[1] - st.prev[1]) / dt];
@@ -1006,7 +1164,12 @@ export function createAnimator({ metrics: m, side, reach, serveContactHeight }) 
       st.root = r;
       const speed = Math.hypot(st.vel[0], st.vel[1]);
       st.run += (smooth(0.5, 2.2, speed) - st.run) * follow(0.07, dt);
-      if (speed > 1) st.waiting = 0;
+      st.tapped = false;
+      if (speed > 1) {
+        st.waiting = 0;
+        st.bouncing = null;
+        if (st.ritual > 0) st.ritual = RITUAL_BOUNCES * RITUAL_CYCLE + 1; // a walk with the ball in the hand
+      } else if (st.server && !st.waiting && speed < 0.3 && !st.dive) st.waiting = 1e-3;
       // turn into the run; backpedal instead of turning round
       const h = Math.atan2(-st.vel[0], -st.vel[1]);
       const a = Math.abs(h);
@@ -1015,6 +1178,13 @@ export function createAnimator({ metrics: m, side, reach, serveContactHeight }) 
       st.face += (turn - st.face) * follow(0.09, dt);
 
       trackBall(ball, dt);
+      if (st.dive) {
+        st.run = 0; st.face = 0; st.vel = [0, 0]; st.slow = [0, 0]; st.lean = [0, 0];
+        st.touchdowns.length = 0;
+        solve(composeDive(dt), dt);
+        if (st.dive.t >= st.dive.tc + DIVE_END) endDive();
+        return; // cheers and hanging heads wait until the player is up
+      }
       if (st.split > 0) st.split = Math.max(0, st.split - dt);
       if (st.slide > 0) st.slide = Math.max(0, st.slide - dt);
       if (st.waiting > 0) st.waiting += dt;

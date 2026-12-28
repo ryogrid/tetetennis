@@ -1,5 +1,6 @@
 // Checks of what surrounds the game and needs no browser: the replay recorder,
-// the gamepad and the evenness of motion at any refresh rate.
+// the gamepad, the remembered setup, the dive cue and the evenness of motion at any
+// refresh rate.
 //   npm run logic:build && npm run presentation:check
 import { createReplayBuffer } from '../src/replay-buffer.js';
 import { createGamepad, stick } from '../src/gamepad.js';
@@ -130,6 +131,76 @@ function check(ok, what) {
     console.log(`${hz} Hz: the ball's speed changes by ${(100 * without).toFixed(1)} % from frame to frame, ${(100 * withBlend).toFixed(1)} % as drawn`);
     check(withBlend < 0.03, `even motion at ${hz} Hz`);
   }
+}
+
+// --- the setup of the last match comes back, and nonsense does not ----------------
+{
+  const logic = await import('../_build/js/release/build/logic/game/game.js');
+  const started = (stored) => {
+    const host = makeHost({});
+    let kept = null;
+    host.loadSetup = () => stored;
+    host.saveSetup = (v) => { kept = v; };
+    logic.init(host, 5);
+    logic.menuCmd('play', 0, 0); logic.menuCmd('go', 0, 0);
+    return kept;
+  };
+  const usual = started('');
+  check(started('2,0,1') === '2,0,1', 'the last setup is kept');
+  check(usual !== '2,0,1' && /^\d,\d,\d$/.test(usual), 'a first match has the usual setup');
+  for (const junk of ['9,0,1', '2,0', 'abc', '2,0,1,1', '-1,0,1']) check(started(junk) === usual, `"${junk}" is ignored`);
+}
+
+// --- a tap while the ring is bright is a dive -------------------------------------
+{
+  const logic = await import('../_build/js/release/build/logic/game/game.js');
+  const HOLD = 5; // frames: a quick tap
+  let bright = 0;
+  let dives = 0;
+  for (let seed = 1; seed <= 6; seed++) {
+    const host = makeHost({});
+    let ball = null;
+    let was = null;
+    let me = [0, 12];
+    let cue = 0;
+    let held = '';
+    let mx = 0;
+    let waiting = -1; // frames since the tap
+    let tick = 0;
+    let press = 0; // frames that the finger is still down
+    host.render = new Proxy({}, {
+      get: (_, k) => (k === 'setBall' ? (a, x, y, z) => { ball = a ? [x, y, z] : null; }
+        : k === 'setPlayer' ? (side, x, z) => { if (side === 0) me = [x, z]; } : () => 0),
+    });
+    host.input = { ...host.input, moveX: () => mx, moveZ: () => 0, shotHeld: () => held, shotKey: () => (tick % 53 === 0 ? 'flat' : '') };
+    host.diveCue = (level) => { cue = level; };
+    host.dive = (side) => { if (side === 0 && waiting >= 0) { dives++; waiting = -1; } };
+    logic.init(host, 900 + seed);
+    logic.resetParams();
+    logic.setMatchPolicy(0, 0, 0, 1); // the CPU serves
+    logic.menuCmd('play', 0, 0); logic.menuCmd('set', 3, 2); logic.menuCmd('go', 0, 0);
+    for (let i = 0; i < 60 * 150; i++) {
+      tick++;
+      logic.handleInput();
+      for (let k = 0; k < 4; k++) logic.fixedUpdate(1 / 240);
+      logic.frameUpdate(1 / 60);
+      if (waiting >= 0 && ++waiting > 25) waiting = -1;
+      const vz = ball && was ? (ball[2] - was[2]) * 60 : 0;
+      const vx = ball && was ? (ball[0] - was[0]) * 60 : 0;
+      was = ball;
+      mx = 0;
+      if (press > 0) {
+        if (--press === 0) { held = ''; continue; }
+        if (waiting < 0) continue; // loading a stroke
+      }
+      if (vz < 3) continue;
+      const left = (me[1] - 0.3 - ball[2]) / vz;
+      if (left < 0.55 && left > 0) mx = Math.sign(ball[0] + vx * left - 0.6 - me[0]); // a late start
+      if (cue === 2 && waiting < 0 && !held) { held = 'topspin'; press = HOLD; waiting = 0; bright++; } else if (press === 0 && cue === 0 && left > 0 && left < 0.17) { held = 'topspin'; press = 1; }
+    }
+  }
+  console.log(`${dives} dives from ${bright} taps while the ring was bright`);
+  check(bright >= 5 && dives === bright, 'every tap in the bright ring is a dive');
 }
 
 if (failed) { console.error(`${failed} of ${run} failed`); process.exit(1); }
