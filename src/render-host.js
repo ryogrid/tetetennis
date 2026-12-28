@@ -44,7 +44,7 @@ export function createRenderHost(scene, audio = null, onFall = () => {}) {
   openCourt.visible = false;
   scene.add(openCourt);
 
-  function startMatch(sid, pIdx, cIdx, leftHanded) {
+  function startMatch(sid, pIdx, cIdx, leftHanded, foeLeftHanded) {
     teardownMatch();
     surfaceId = ONLY_SURFACE_ID;
     court = buildCourt(surfaceId);
@@ -66,6 +66,7 @@ export function createRenderHost(scene, audio = null, onFall = () => {}) {
       side: 1,
       color: CPU_SHIRT,
       reach: reachRadius(cChar.stats.REA),
+      leftHanded: foeLeftHanded,
       serveContactHeight: serveContactHeight(cChar.stats.REA),
       scene,
     });

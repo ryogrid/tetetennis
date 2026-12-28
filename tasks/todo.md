@@ -584,3 +584,14 @@ Design and results: `design_docs/binaural-sound.md`
 - [x] No more cut to the winner after a point (picture, setting and pause rules removed)
 - [x] A face of European build (`src/entities/player/head.js`): smaller eyes with lids, high narrow nose, thin lips, clear jaw and brows
 - [x] `npm run motion:check` also watches both hands of a glad player
+
+## Online matches
+
+Design and results: `design_docs/online-match.md`
+
+- [x] Rooms with a code on Convex, one box for each side (`convex/rooms.js`)
+- [x] A line that uses the direct connection and falls back to Convex, also during a match (`src/net/`)
+- [x] The other person in the place of the CPU; the side that the ball flies to judges it (`logic/game/online.js.mbt`)
+- [x] Mode **Online**, code screen, pause, lost line, rematch
+- [x] `npm run online:check`: 24 matches over eight simulated networks, no difference between the two sides
+- [ ] A match over a real Convex deployment and between two networks (not possible here)

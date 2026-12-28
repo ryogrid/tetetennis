@@ -25,7 +25,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
           cache: npm
       - name: Install MoonBit
         run: |
@@ -35,7 +35,19 @@ jobs:
       - run: moon test
       # GitHub Pages serves project sites under /<repo-name>/.
       # The `prebuild` hook compiles the MoonBit logic to JS before Vite bundles.
-      - run: npm run build -- --base=/${{ github.event.repository.name }}/
+      # Online matches need the functions in convex/ on a Convex deployment. If the
+      # repository secret CONVEX_DEPLOY_KEY holds its key, they are sent there and the
+      # site is built with its address; without the secret there is no online mode.
+      - name: Build
+        env:
+          CONVEX_DEPLOY_KEY: ${{ secrets.CONVEX_DEPLOY_KEY }}
+          BUILD: npm run build -- --base=/${{ github.event.repository.name }}/
+        run: |
+          if [ -n "$CONVEX_DEPLOY_KEY" ]; then
+            npx convex deploy --cmd "$BUILD" --cmd-url-env-var-name VITE_CONVEX_URL
+          else
+            $BUILD
+          fi
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:

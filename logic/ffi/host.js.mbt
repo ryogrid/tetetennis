@@ -113,8 +113,9 @@ pub extern "js" fn host_start_match(
   p_idx : Int,
   c_idx : Int,
   left_handed : Bool, // the human
+  foe_left_handed : Bool,
 ) -> Unit =
-  "(h,s,p,c,l)=>{h.render.startMatch(s,p,c,l);h.audio.ambient(true);h.onMatchStart()}"
+  "(h,s,p,c,l,f)=>{h.render.startMatch(s,p,c,l,f);h.audio.ambient(true);h.onMatchStart()}"
 
 ///|
 pub extern "js" fn host_teardown_match(h : Host) -> Unit =
@@ -250,7 +251,7 @@ pub extern "js" fn host_serve_look_x(h : Host, x : Double) -> Unit =
 ///|
 pub extern "js" fn host_show_setup(
   h : Host,
-  is_practice : Bool,
+  mode : Int, // 0 match, 1 practice, 2 online
   row : Int,
   surface : Int,
   difficulty : Int,
@@ -262,7 +263,7 @@ pub extern "js" fn host_show_setup(
   shot : Int,
   depth : Int,
 ) -> Unit =
-  "(h,p,r,su,d,pl,g,a,ha,f,sh,de)=>h.ui.showSetup(p,r,su,d,pl,g,a,ha,f,sh,de)"
+  "(h,m,r,su,d,pl,g,a,ha,f,sh,de)=>h.ui.showSetup(m,r,su,d,pl,g,a,ha,f,sh,de)"
 
 // Screen 2: pick your player + opponent. `sel` is the focused section
 // (0 = you, 1 = opponent); player/opp are the chosen character indices.
@@ -482,3 +483,39 @@ pub extern "js" fn host_load_setup(h : Host) -> String = "(h)=>h.loadSetup?h.loa
 ///|
 pub extern "js" fn host_save_setup(h : Host, difficulty : Int, style : Int, games : Int) -> Unit =
   "(h,d,s,g)=>{if(h.saveSetup)h.saveSetup(`${d},${s},${g}`)}"
+
+// ---------------- a match against another computer ----------------
+// (a host without `online` has no such matches)
+
+///|
+pub extern "js" fn host_online_offered(h : Host) -> Bool = "(h)=>!!h.online"
+
+///|
+// The player wants an online match: make a code, or enter one.
+pub extern "js" fn host_online_open(h : Host, games : Int, left_handed : Bool) -> Unit =
+  "(h,g,l)=>h.online.open(g,l)"
+
+///|
+pub extern "js" fn host_online_send(
+  h : Host,
+  kind : String,
+  text : String,
+  data : Array[Double],
+) -> Unit =
+  "(h,k,t,d)=>h.online.send(k,t,d)"
+
+///|
+// Seconds that a message takes to the other side and back, as measured.
+pub extern "js" fn host_online_rtt(h : Host) -> Double = "(h)=>h.online.rtt()"
+
+///|
+// A line on the screen about the other side; "" takes it away.
+pub extern "js" fn host_online_note(h : Host, text : String) -> Unit =
+  "(h,t)=>h.online.note(t)"
+
+///|
+pub extern "js" fn host_online_leave(h : Host) -> Unit = "(h)=>h.online.leave()"
+
+///|
+// The two computers do not agree on the score any more.
+pub extern "js" fn host_online_broken(h : Host) -> Unit = "(h)=>h.online.broken()"

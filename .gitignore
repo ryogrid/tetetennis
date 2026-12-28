@@ -1,4 +1,7 @@
 node_modules/
+.env.local
+# written by the Convex command line, not used by the game
+convex/_generated/
 dist/
 # autotune pipeline (scripts/autotune)
 .venv-autotune/
