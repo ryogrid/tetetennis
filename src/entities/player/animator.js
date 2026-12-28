@@ -412,7 +412,7 @@ export function createAnimator({ metrics: m, side, reach, serveContactHeight }) 
     const heading = Math.atan2(-st.vel[0], -st.vel[1]);
     // 0 backwards or sideways .. 1 forwards; a player who stops keeps the last one
     const straight = running ? Math.cos(wrap(heading - st.face)) * 0.5 + 0.5 : st.gait.straight;
-    const stride = (0.85 + 0.4 * speed) * lerp(0.62, 1, straight) * k;
+    const stride = (0.85 + 0.5 * speed) * lerp(0.62, 1, straight) * k;
     const duty = Math.min(0.62, (0.95 * lerp(0.75, 1, straight) * k) / stride);
     st.gait = { speed, running, straight, stride, duty, passes: stride * duty };
     if (running) st.phase = (st.phase + (speed * dt) / stride) % 1;
@@ -432,7 +432,9 @@ export function createAnimator({ metrics: m, side, reach, serveContactHeight }) 
     const walk = 0.012 * Math.cos(TAU * (u - duty));
     const runs = smooth(0.52, 0.42, duty);
     if (runs === 0) return walk * k;
-    const swing = 0.045 + 0.03 * smooth(3, 6, speed) * straight; // from the lowest to the highest point
+    // from the lowest to the highest point: twice what a runner does, because the camera
+    // is far away and a body seen from behind and above shows little of it
+    const swing = (0.06 + 0.11 * smooth(2, 7, speed)) * lerp(0.6, 1, straight);
     const air = Math.max(1 - down, 0.02);
     const arc = swing / (1 + (4 * down) / (Math.PI * air));
     const run = u < down
@@ -704,7 +706,8 @@ export function createAnimator({ metrics: m, side, reach, serveContactHeight }) 
           f.z = lerp(f.from[1], st.root[1] + lateral[1] + dir[1] * ahead, e);
           f.yaw = f.from[2] + wrap(yaw - f.from[2]) * smooth(0, 0.7, g);
           const pace = clamp(speed / 6, 0.25, 1.1) * lerp(0.45, 1, straight);
-          f.lift = (Math.sin(Math.PI * g ** 0.8) * 0.27 * pace + Math.sin(Math.PI * g) * 0.03) * k;
+          f.lift = (Math.sin(Math.PI * g ** 0.8) * 0.27 * pace + Math.sin(Math.PI * g) * 0.03) * k
+            + Math.max(0, bounce()) * 0.8; // the whole player is in the air, not only the body
           f.pitch = lerp(0.75, -0.2 * straight, smooth(0.25, 0.95, g)) + Math.sin(Math.PI * clamp(g * 1.6, 0, 1)) * 0.55 * pace;
         }
       }
@@ -763,7 +766,8 @@ export function createAnimator({ metrics: m, side, reach, serveContactHeight }) 
     st.touchdowns.length = 0;
     st.landed += dt;
     const off = (n) => st.feet[n].air || st.ik.legs[n].lift > 0.012;
-    const carried = (n) => (st.feet[n].air ? 0 : st.ik.legs[n].lift - st.feet[n].lift);
+    // (nor is a runner's heel that comes up behind the body)
+    const carried = (n) => (st.feet[n].air || st.stood < 0.4 ? 0 : st.ik.legs[n].lift - st.feet[n].lift);
     st.flight = Math.max(st.flight, Math.min(carried('R'), carried('L')));
     for (const n of ['R', 'L']) {
       const c = st.touch[n];

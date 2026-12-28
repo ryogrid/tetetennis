@@ -159,7 +159,7 @@ for (let c = 0; c < CHARACTERS.length; c++) {
     run(`${who} ${name}`, rig(c, 0), { from: -0.5, to: 3, root: path });
   }
   // a steady run: lowest over the foot that carries, highest with both feet off the court
-  for (const [speed, low, high] of [[8, 0.06, 0.1], [6, 0.05, 0.1], [4, 0.035, 0.08]]) {
+  for (const [speed, low, high] of [[8, 0.14, 0.2], [6, 0.12, 0.19], [4, 0.07, 0.13]]) {
     const { a } = rig(c, 0);
     const label = `${who} run at ${speed} m/s`;
     const body = [];
@@ -174,7 +174,7 @@ for (let c = 0; c < CHARACTERS.length; c++) {
     const jerk = Math.max(...body.slice(1).map((q, i) => Math.abs(q.y - body[i].y)));
     if (way < low || way > high) problems.push(`${label}: the body moves ${(way * 100).toFixed(1)} cm up and down`);
     if (!top.off || bottom.off) problems.push(`${label}: highest over a foot or lowest in the air`);
-    if (jerk > 0.006) problems.push(`${label}: the body jumps by ${(jerk * 100).toFixed(1)} cm`);
+    if (jerk > 0.01) problems.push(`${label}: the body jumps by ${(jerk * 100).toFixed(1)} cm`);
   }
 }
 
