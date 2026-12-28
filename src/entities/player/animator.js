@@ -39,6 +39,7 @@ const RITUAL_CYCLE = 0.8; // s from one push of the ball to the next
 const RITUAL_BOUNCES = 3;
 const TOSS_OVER = 0.18; // the toss peaks this far above the contact height
 
+const SINK = 1.8; // how fast a wide stance at the end of a run lowers the body (m/s)
 const KNEE_R = 0.055; // half as thick as a knee (m)
 const MAX_WRIST = 1.2; // the wrist bends at most ~69 degrees...
 const MAX_RACKET_ANGLE = GRIP_ANGLE + 1.17; // ...then the racket follows the arm
@@ -86,6 +87,9 @@ export function createAnimator({ metrics: m, side, reach, serveContactHeight }) 
     run: 0, // 0 standing .. 1 running
     face: 0, // body yaw into the run
     phase: 0, // run cycle
+    gait: { straight: 1 }, // see gait()
+    stood: 1, // seconds since the last run
+    lower: 0, // how far a wide stance pulls the body down
     time: 0,
     prep: { p: -1, fh: true, kind: '' },
     swing: null, // { motion, t, tc, p0, struck, ball }
@@ -397,6 +401,46 @@ export function createAnimator({ metrics: m, side, reach, serveContactHeight }) 
     return { P, qPel, spine, qSpine, chest, qChest };
   }
 
+  /**
+   * The run cycle for the speed of this frame: `stride` (m, two steps), the share `duty`
+   * of it that a foot is down, how far the body `passes` over that foot, and where in the
+   * cycle the legs are (st.phase; the right foot comes down at 0, the left one at 0.5).
+   */
+  function gait(dt) {
+    const speed = Math.hypot(st.vel[0], st.vel[1]);
+    const running = speed > 0.7;
+    const heading = Math.atan2(-st.vel[0], -st.vel[1]);
+    // 0 backwards or sideways .. 1 forwards; a player who stops keeps the last one
+    const straight = running ? Math.cos(wrap(heading - st.face)) * 0.5 + 0.5 : st.gait.straight;
+    const stride = (0.85 + 0.4 * speed) * lerp(0.62, 1, straight) * k;
+    const duty = Math.min(0.62, (0.95 * lerp(0.75, 1, straight) * k) / stride);
+    st.gait = { speed, running, straight, stride, duty, passes: stride * duty };
+    if (running) st.phase = (st.phase + (speed * dt) / stride) % 1;
+    st.stood = running ? 0 : st.stood + dt;
+  }
+
+  /**
+   * How far the body is above its middle height in the cycle (m). A runner is highest
+   * between two steps and lowest over the foot that carries: a thrown body's arc while
+   * both feet are off, and a give and push of the leg that joins it without a kink. A
+   * walker, who always has a foot down, is highest over that foot.
+   */
+  function bounce() {
+    const { speed, straight, duty } = st.gait;
+    const down = 2 * duty; // share of a step with a foot on the court
+    const u = (2 * st.phase) % 1;
+    const walk = 0.012 * Math.cos(TAU * (u - duty));
+    const runs = smooth(0.52, 0.42, duty);
+    if (runs === 0) return walk * k;
+    const swing = 0.045 + 0.03 * smooth(3, 6, speed) * straight; // from the lowest to the highest point
+    const air = Math.max(1 - down, 0.02);
+    const arc = swing / (1 + (4 * down) / (Math.PI * air));
+    const run = u < down
+      ? -(swing - arc) * Math.sin((Math.PI * u) / down)
+      : arc * (1 - (2 * ((u - down) / air) - 1) ** 2);
+    return lerp(walk, run, runs) * k;
+  }
+
   function locomotionPose() {
     const w = st.run;
     const speed = Math.hypot(st.vel[0], st.vel[1]);
@@ -407,13 +451,12 @@ export function createAnimator({ metrics: m, side, reach, serveContactHeight }) 
     const fwd = (-st.vel[1] * cy - st.vel[0] * sy) / 6 * w;
     const right = (st.vel[0] * cy - st.vel[1] * sy) / 6 * w;
     const c = TAU * st.phase;
-    const bob = Math.cos(2 * (c - TAU * 0.215)) * 0.026 * v;
     const breathe = Math.sin(st.time * 3.1) * 0.006 * (1 - w);
     const swing = Math.cos(c); // + when the right leg is in front
 
     const pose = {
       ...READY,
-      pel: [0, lerp(READY.pel[1] + breathe, -0.075 + bob, w), lerp(READY.pel[2], 0, w)],
+      pel: [0, lerp(READY.pel[1] + breathe, -0.07 + bounce(), w), lerp(READY.pel[2], 0, w)],
       prot: [st.face + swing * 0.13 * v, lerp(READY.prot[1], 0.1, w) + fwd * 0.14, right * 0.12],
       crot: [-st.face * 0.42 - swing * 0.3 * v, lerp(READY.crot[1], 0.08, w), 0],
     };
@@ -441,6 +484,7 @@ export function createAnimator({ metrics: m, side, reach, serveContactHeight }) 
   // -------------------------------------------------------------- composition
 
   function compose(dt) {
+    gait(dt);
     let pose = locomotionPose();
     let ball = null; // where the strings have to be at contact
     let hand = 0; // how strongly the racket is pulled on to it
@@ -635,16 +679,10 @@ export function createAnimator({ metrics: m, side, reach, serveContactHeight }) 
 
   function updateFeet(dt, pose, stance, shift) {
     if (!st.feet) resetFeet();
-    const speed = Math.hypot(st.vel[0], st.vel[1]);
-    const running = speed > 0.7;
+    const { speed, running, straight, stride, duty, passes } = st.gait;
     const F = st.feet;
     if (running) {
       const dir = [st.vel[0] / speed, st.vel[1] / speed];
-      const heading = Math.atan2(-st.vel[0], -st.vel[1]);
-      const straight = Math.cos(wrap(heading - st.face)) * 0.5 + 0.5; // 0 backwards/sideways .. 1 forwards
-      const stride = (0.95 + 0.27 * speed) * lerp(0.62, 1, straight) * k;
-      const duty = lerp(0.62, 0.36, clamp(speed / 6, 0, 1));
-      st.phase = (st.phase + (speed * dt) / stride) % 1;
       for (const [name, off, sx] of [['R', 0, 1], ['L', 0.5, -1]]) {
         const f = F[name];
         const u = (st.phase + off) % 1;
@@ -660,7 +698,7 @@ export function createAnimator({ metrics: m, side, reach, serveContactHeight }) 
           const w = (u - duty) / (1 - duty);
           if (!f.air) { f.air = true; f.from = [f.x, f.z, f.yaw]; f.w0 = w; }
           const g = clamp((w - f.w0) / Math.max(0.05, 1 - f.w0), 0, 1);
-          const ahead = ((1 - u) * stride) + (stride * duty) / 2;
+          const ahead = (1 - u) * stride + passes * 0.4; // it comes down a little before the body
           const e = smooth(0, 1, g) * 0.75 + g * 0.25;
           f.x = lerp(f.from[0], st.root[0] + lateral[0] + dir[0] * ahead, e);
           f.z = lerp(f.from[1], st.root[1] + lateral[1] + dir[1] * ahead, e);
@@ -970,9 +1008,10 @@ export function createAnimator({ metrics: m, side, reach, serveContactHeight }) 
 
   function solve({ pose, feet, shift, contact, hand }, dt) {
     if (!st.dive) updateFeet(dt, pose, feet, shift);
-    // keep the pelvis low enough for a planted wide stance
+    // keep the pelvis low enough for a planted wide stance (a runner's leg comes off the
+    // court instead: the heel rises behind the body)
+    let top = Infinity;
     if (pose.pel[1] < 0.02) {
-      let top = Infinity;
       for (const [n, sx] of [['R', 1], ['L', -1]]) {
         const f = st.feet[n];
         if (f.step || f.air) continue;
@@ -983,11 +1022,15 @@ export function createAnimator({ metrics: m, side, reach, serveContactHeight }) 
         const h = Math.sqrt(Math.max(0.12, maxLeg * maxLeg - dx * dx - dz * dz)) + m.ankleHeight + 0.012 * k;
         top = Math.min(top, h - m.hipJointY);
       }
-      if (top < pose.pel[1]) {
-        const drop = top - pose.pel[1];
-        pose.pel = add(pose.pel, [0, drop, 0]);
-        if (!contact) { pose.rh = add(pose.rh, [0, drop, 0]); pose.lh = add(pose.lh, [0, drop, 0]); }
-      }
+    }
+    const lower = Math.max(0, pose.pel[1] - top) * (1 - st.run);
+    // a run does not end or turn with a drop: its last foot gives way until the body is down
+    const most = st.stood < 0.4 ? SINK * dt : Infinity;
+    st.lower += clamp(lower - st.lower, -most, most);
+    if (st.lower > 0) {
+      const drop = [0, -st.lower, 0];
+      pose.pel = add(pose.pel, drop);
+      if (!contact) { pose.rh = add(pose.rh, drop); pose.lh = add(pose.lh, drop); }
     }
 
     let T = trunk(pose);

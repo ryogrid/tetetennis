@@ -595,3 +595,11 @@ Design and results: `design_docs/online-match.md`
 - [x] Mode **Online**, code screen, pause, lost line, rematch
 - [x] `npm run online:check`: 24 matches over eight simulated networks, no difference between the two sides
 - [ ] A match over a real Convex deployment and between two networks (not possible here)
+
+## A running body goes up and down
+
+- [x] Measured: 5 to 12 cm, but highest over the foot that carries (a runner is lowest there), with jumps of several cm within a frame at full speed
+- [x] A thrown body's arc while both feet are off, a give and push of the leg between; longer and fewer steps, each foot down for about 0.95 m
+- [x] The end of a run and a turn no longer drop the body at once
+- [x] The place the ball is met from, the rings, the reach sphere and the hits are as before: they never followed the body
+- [x] `npm run motion:check` watches the way of the body at 4, 6 and 8 m/s
