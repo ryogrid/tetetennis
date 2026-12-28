@@ -879,7 +879,6 @@ export function createUI({ onVirtualKey, onMoveAxis, onSelectShot, settings, onS
     ? stored === 'on'
     : window.matchMedia('(pointer: coarse)').matches;
   setPad(false);
-  maybeShowIntro(); // its words depend on the controls in use
 
   function applyTouchVisibility() {
     els.touchui.style.display = hudShown && touchVisible ? 'block' : 'none';
@@ -1429,6 +1428,9 @@ export function createUI({ onVirtualKey, onMoveAxis, onSelectShot, settings, onS
 
   applyTouchVisibility();
   hideHUD();
+
+  // Last, when everything above is there: its words depend on the controls in use.
+  maybeShowIntro();
 
   return {
     setMenuTapHandler(fn) { menuTapHandler = fn; },
