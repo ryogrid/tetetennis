@@ -39,6 +39,7 @@ const RITUAL_CYCLE = 0.8; // s from one push of the ball to the next
 const RITUAL_BOUNCES = 3;
 const TOSS_OVER = 0.18; // the toss peaks this far above the contact height
 
+const BOB = 4.5; // the fastest the body rises or falls on the run, so a sudden turn or start does not snap it (m/s)
 const SINK = 1.8; // how fast a wide stance at the end of a run lowers the body (m/s)
 const KNEE_R = 0.055; // half as thick as a knee (m)
 const MAX_WRIST = 1.2; // the wrist bends at most ~69 degrees...
@@ -89,6 +90,7 @@ export function createAnimator({ metrics: m, side, reach, serveContactHeight }) 
     phase: 0, // run cycle
     gait: { straight: 1 }, // see gait()
     stood: 1, // seconds since the last run
+    bob: 0, // height of the bounce now, see bounce()
     lower: 0, // how far a wide stance pulls the body down
     time: 0,
     prep: { p: -1, fh: true, kind: '' },
@@ -417,6 +419,8 @@ export function createAnimator({ metrics: m, side, reach, serveContactHeight }) 
     st.gait = { speed, running, straight, stride, duty, passes: stride * duty };
     if (running) st.phase = (st.phase + (speed * dt) / stride) % 1;
     st.stood = running ? 0 : st.stood + dt;
+    const bob = bounce();
+    st.bob += clamp(bob - st.bob, -BOB * dt, BOB * dt);
   }
 
   /**
@@ -432,9 +436,9 @@ export function createAnimator({ metrics: m, side, reach, serveContactHeight }) 
     const walk = 0.012 * Math.cos(TAU * (u - duty));
     const runs = smooth(0.52, 0.42, duty);
     if (runs === 0) return walk * k;
-    // from the lowest to the highest point: twice what a runner does, because the camera
+    // from the lowest to the highest point: about three times what a runner does, because the camera
     // is far away and a body seen from behind and above shows little of it
-    const swing = (0.06 + 0.11 * smooth(2, 7, speed)) * lerp(0.6, 1, straight);
+    const swing = (0.08 + 0.16 * smooth(2, 7, speed)) * lerp(0.6, 1, straight);
     const air = Math.max(1 - down, 0.02);
     const arc = swing / (1 + (4 * down) / (Math.PI * air));
     const run = u < down
@@ -458,7 +462,7 @@ export function createAnimator({ metrics: m, side, reach, serveContactHeight }) 
 
     const pose = {
       ...READY,
-      pel: [0, lerp(READY.pel[1] + breathe, -0.07 + bounce(), w), lerp(READY.pel[2], 0, w)],
+      pel: [0, lerp(READY.pel[1] + breathe, -0.07 + st.bob, w), lerp(READY.pel[2], 0, w)],
       prot: [st.face + swing * 0.13 * v, lerp(READY.prot[1], 0.1, w) + fwd * 0.14, right * 0.12],
       crot: [-st.face * 0.42 - swing * 0.3 * v, lerp(READY.crot[1], 0.08, w), 0],
     };
@@ -706,8 +710,10 @@ export function createAnimator({ metrics: m, side, reach, serveContactHeight }) 
           f.z = lerp(f.from[1], st.root[1] + lateral[1] + dir[1] * ahead, e);
           f.yaw = f.from[2] + wrap(yaw - f.from[2]) * smooth(0, 0.7, g);
           const pace = clamp(speed / 6, 0.25, 1.1) * lerp(0.45, 1, straight);
+          const up = st.bob;
+          // the foot swinging through rises with the body in the flight, and folds less over a low one
           f.lift = (Math.sin(Math.PI * g ** 0.8) * 0.27 * pace + Math.sin(Math.PI * g) * 0.03) * k
-            + Math.max(0, bounce()) * 0.8; // the whole player is in the air, not only the body
+            * (1 + 1.5 * Math.min(0, up)) + Math.max(0, up) * 0.8;
           f.pitch = lerp(0.75, -0.2 * straight, smooth(0.25, 0.95, g)) + Math.sin(Math.PI * clamp(g * 1.6, 0, 1)) * 0.55 * pace;
         }
       }
