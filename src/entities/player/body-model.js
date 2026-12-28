@@ -6,9 +6,10 @@
 // degrees out from the body with the palms facing in. All bones are flat (no
 // hierarchy): animator.js writes each bone's root-space transform directly.
 import {
-  add, addScaled, clamp, cross, dot, lerp, norm, qFrameYZ, qIdent, scale, smooth, sub,
+  add, addScaled, clamp, cross, dot, norm, qFrameYZ, qIdent, scale, smooth, sub,
 } from './vec.js';
 import { GRIP_ANGLE } from './metrics.js';
+import { addHead } from './head.js';
 import { buildRacket } from './racket.js';
 import { blend, ellipsoid, limb, smax, smin, surfaceNets } from './sdf-mesh.js';
 
@@ -27,12 +28,12 @@ const BONE_ID = Object.fromEntries(BONES.map((n, i) => [n, i]));
 const ARM_BIND = 0.873; // 50 degrees from hanging straight down
 
 const PAL = {
-  skin: 0xeab38c,
-  lips: 0xcf8a74,
-  hair: 0x3a2418,
-  brow: 0x2a1a12,
+  skin: 0xecbb98,
+  lips: 0xc07a68,
+  hair: 0x6a4a2e,
+  brow: 0x4a3120,
   eye: 0xf4f1ea,
-  iris: 0x3a2618,
+  iris: 0x5b86a8,
   white: 0xf2f3f4,
   trim: 0xe9ebee,
   shorts: 0x1d2433,
@@ -44,7 +45,6 @@ const PAL = {
 const srgb = (c) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
 const rgb = (hex) => [srgb(((hex >> 16) & 255) / 255), srgb(((hex >> 8) & 255) / 255), srgb((hex & 255) / 255)];
 const tint = (c, s) => [c[0] * s, c[1] * s, c[2] * s];
-const mixc = (a, b, t) => [lerp(a[0], b[0], t), lerp(a[1], b[1], t), lerp(a[2], b[2], t)];
 
 /** Root-space rest transform of every bone: { name: { p, q } }. */
 export function bindPose(m) {
@@ -191,25 +191,6 @@ class Mesh {
           const a = rim[j]; const b = rim[(j + 1) % sides];
           if (sgn > 0) this.index.push(c0, b, a); else this.index.push(c0, a, b);
         }
-      }
-    }
-  }
-
-  ball(c, r, color, w, seg = 10) {
-    const base = this.position.length / 3;
-    for (let i = 0; i <= seg; i++) {
-      const th = (i / seg) * Math.PI;
-      for (let j = 0; j <= seg; j++) {
-        const ph = (j / seg) * Math.PI * 2;
-        const n = [Math.sin(th) * Math.cos(ph), Math.cos(th), Math.sin(th) * Math.sin(ph)];
-        this.vertex(addScaled(c, n, r), n, color(n), w);
-      }
-    }
-    for (let i = 0; i < seg; i++) {
-      for (let j = 0; j < seg; j++) {
-        const a = base + i * (seg + 1) + j;
-        const b = a + seg + 1;
-        this.index.push(a, a + 1, b, b, a + 1, b + 1);
       }
     }
   }
@@ -592,111 +573,7 @@ export function buildBodyModel(m, shirtHex) {
     appendPlaced(mesh, local, bind.openL, 'openL', false);
   }
 
-  // --- head and neck -------------------------------------------------------
-  const P = (x, y, z) => [x * k, hc + y * k, z * k];
-  const skull = blend(0.03 * k, [
-    ellipsoid(P(0, 0.026, 0.016), v(0.0745, 0.088, 0.092)),
-    ellipsoid(P(0, -0.02, -0.02), v(0.062, 0.085, 0.07)),
-    ellipsoid(P(0, -0.07, -0.028), v(0.047, 0.036, 0.052)), // jaw
-  ]);
-  const features = blend(0.012 * k, [
-    skull,
-    ellipsoid(P(0, -0.096, -0.066), v(0.021, 0.015, 0.016)), // chin
-    both(ellipsoid(P(0.042, -0.024, -0.058), v(0.021, 0.017, 0.022))), // cheekbones
-    limb(P(-0.031, 0.019, -0.079), P(0.031, 0.019, -0.079), 0.0125 * k, 0.0125 * k), // brow ridge
-    both(ellipsoid(P(0.078, -0.006, 0.012), v(0.0085, 0.029, 0.017))), // ears
-  ]);
-  const nose = blend(0.008 * k, [
-    limb(P(0, 0.012, -0.085), P(0, -0.027, -0.105), 0.0075 * k, 0.0115 * k),
-    both(ellipsoid(P(0.0105, -0.032, -0.095), v(0.0075, 0.0065, 0.0095))),
-  ]);
-  const lips = blend(0.004 * k, [
-    ellipsoid(P(0, -0.0565, -0.0845), v(0.021, 0.005, 0.009)),
-    ellipsoid(P(0, -0.066, -0.0835), v(0.018, 0.0056, 0.009)),
-  ]);
-  const sockets = both(ellipsoid(P(0.031, -0.001, -0.095), v(0.0165, 0.0115, 0.019)));
-  const neckF = blend(0.02 * k, [
-    limb([0, neckY - 0.03 * k, 0.02 * k], P(0, -0.05, 0.016), 0.058 * k, 0.051 * k),
-    both(limb(P(0.05, -0.05, 0.02), [0.014 * k, neckY - 0.01 * k, -0.034 * k], 0.013 * k, 0.012 * k)), // neck muscles
-    limb(P(0, -0.08, -0.01), [0, neckY - 0.02 * k, -0.02 * k], 0.034 * k, 0.04 * k),
-  ]);
-  const headF = (x, y, z) => {
-    let d = smin(features(x, y, z), nose(x, y, z), 0.009 * k);
-    d = smin(d, lips(x, y, z), 0.005 * k);
-    d = smax(d, -sockets(x, y, z), 0.01 * k);
-    return smin(d, neckF(x, y, z), 0.022 * k);
-  };
-  const headWeight = (p) => {
-    const a = smooth(neckY, neckY + 0.04 * k, p[1]);
-    const b = smooth(neckY + 0.045 * k, neckY + 0.1 * k, p[1] - p[2] * 0.3);
-    return { chest: 1 - a, neck: a * (1 - b), head: a * b };
-  };
-  // hair: a shell over the skull, cut along the hairline
-  const hairline = (x, y, z) => { // > 0 on the hair side
-    const yy = (y - hc) / k;
-    const zz = z / k;
-    const ax = Math.abs(x) / k;
-    const front = yy - 0.058 + (zz + 0.06) * 0.95 - ax * 0.28;
-    const nape = 0.115 * smooth(0.0, 0.07, zz) - 0.018 + yy + zz * 0.35;
-    return Math.max(front, Math.min(nape, zz - 0.012 + yy * 0.12)) * k * 0.8;
-  };
-  mesh.sculpt({
-    f: headF,
-    lo: [-0.1 * k, neckY - 0.03 * k, -0.13 * k],
-    hi: [0.1 * k, hc + 0.13 * k, 0.12 * k],
-    cell: 0.0066 * k,
-    ao: 0.022,
-    color: (p) => {
-      const y = (p[1] - hc) / k;
-      const z = p[2] / k;
-      const ax = Math.abs(p[0]) / k;
-      if (z < -0.06 && lips(p[0], p[1], p[2]) < -0.0005 * k) return C.lips;
-      const arch = 0.0235 - Math.abs(ax - 0.028) * 0.18;
-      if (z < -0.06 && ax > 0.013 && ax < 0.046 && Math.abs(y - arch) < 0.0036) return C.brow;
-      const stubble = smooth(-0.035, -0.06, y) * smooth(0.03, -0.01, z) * smooth(-0.118, -0.105, y);
-      const base = mixc(C.skin, tint(C.skin, 0.72), stubble * 0.55);
-      return hairline(p[0], p[1], p[2]) > -0.004 * k && y > -0.06 ? C.hair : base;
-    },
-    weight: headWeight,
-  });
-  mesh.sculpt({
-    f: (x, y, z) => {
-      const tex = 0.0022 * k * (Math.sin((x * 150) / k + Math.sin((z * 60) / k) * 2) * Math.cos((z * 95) / k + (y * 40) / k));
-      const lift = 0.0095 * k + 0.007 * k * smooth(hc + 0.05 * k, hc + 0.12 * k, y);
-      return smax(skull(x, y, z) - lift + tex, -hairline(x, y, z), 0.008 * k);
-    },
-    lo: [-0.1 * k, hc - 0.1 * k, -0.11 * k],
-    hi: [0.1 * k, hc + 0.145 * k, 0.13 * k],
-    cell: 0.009 * k,
-    ao: 0.02,
-    color: (p) => tint(C.hair, 0.85 + 0.5 * Math.abs(Math.sin((p[0] * 120) / k + (p[2] * 40) / k))),
-    weight: () => ({ head: 1 }),
-  });
-  // headband: a loop that follows the skull a little above the brow
-  const loop = [];
-  for (let i = 0; i < 32; i++) {
-    const a = (i / 32) * Math.PI * 2;
-    const at = (r) => [Math.sin(a) * r, hc + 0.05 * k - Math.cos(a) * r * -0.17, Math.cos(a) * r];
-    let lo = 0.03 * k;
-    let hi = 0.16 * k;
-    for (let n = 0; n < 16; n++) {
-      const r = (lo + hi) / 2;
-      const p = at(r);
-      if (skull(p[0], p[1], p[2]) < lerp(0.0085, 0.0165, smooth(-0.03, 0.04, p[2] / k)) * k) lo = r; else hi = r;
-    }
-    const p = at(lo);
-    loop.push([p[0], hc + 0.05 * k - p[2] * 0.17, p[2]]);
-  }
-  mesh.tube(loop, [0.0065 * k, 0.018 * k], norm([0, 1, 0.17]), C.white, { head: 1 }, { closed: true, sides: 10 });
-  for (const sx of [1, -1]) {
-    mesh.ball(P(sx * 0.0305, -0.0015, -0.0725), 0.0128 * k, (n) => {
-      if (n[1] > 0.3) return tint(C.skin, 0.8); // upper lid
-      if (n[1] < -0.42) return C.skin;
-      return C.eye;
-    }, { head: 1 }, 16);
-    mesh.ball(P(sx * 0.0302, -0.0015, -0.0788), 0.0076 * k, () => C.iris, { head: 1 }, 10);
-    mesh.ball(P(sx * 0.0302, -0.0015, -0.0832), 0.0036 * k, () => tint(C.iris, 0.3), { head: 1 }, 8);
-  }
+  addHead(mesh, { k, hc, neckY, C });
 
   const racket = buildRacket();
   appendPlaced(mesh, racket.matte, bind.racket, 'racket', false);
