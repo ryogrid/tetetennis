@@ -561,3 +561,9 @@ Design, review and results: `design_docs/dives-and-matchday.md`
 - [x] Replay of a point won after a dive, slower at the dive
 - [x] Points won by scripted players: within 2.4 points of before on every level (2100-5300 points per case)
 - [x] Tests: rules of the dive, every tap in the bright ring dives, 330 dives in `npm run motion:check`
+
+## Dives that a person can use
+
+- [x] The ring only shows if no run gets there and there is time left to press
+- [x] A press on the run in the last half second dives when a swing cannot get the ball, with or without the ring
+- [x] Measured with a human-like scripted player (`design_docs/dives-and-matchday.md`, section 12)

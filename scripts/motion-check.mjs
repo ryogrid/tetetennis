@@ -163,7 +163,7 @@ for (let c = 0; c < CHARACTERS.length; c++) {
 for (let c = 0; c < CHARACTERS.length; c++) {
   for (const side of [0, 1]) {
     for (let deg110 = -110; deg110 <= 110; deg110 += 22) {
-      for (const [y, tc, len] of [[0.15, 0.2, 1.4], [0.7, 0.3, 2.6], [1.45, 0.38, 2.2]]) {
+      for (const [y, tc, len] of [[0.15, 0.2, 1.4], [0.5, 0.1333, 1.1], [0.7, 0.3, 2.6], [1.45, 0.38, 2.2]]) {
         const a0 = (deg110 * Math.PI) / 180;
         const way = [Math.sin(a0), -Math.cos(a0)];
         const at = [way[0] * (len + 1.8), y, way[1] * (len + 1.8)];

@@ -285,9 +285,10 @@ assist on). It applies to both sides. A high forecourt flat still prefers the Sm
 A last resort for a ball that running on and swinging will not get (`logic/shots/dive.mbt`, pure rules;
 `logic/game` moves the body). Design and measurements: `dives-and-matchday.md`.
 
-- **Take-off**: a press at full run while the dashed ring is bright (in the dim ring: as soon as it can), or
-  letting go of a loaded stroke within a moment of running. It takes the speed of the run along, so standing players gain nothing.
-  Not for a ball that was within reach before, that is going out, or that the ordinary swing gets.
+- **Take-off**: a press on the run, at any moment of the last 0.5 s (`dive_by_press`), for a ball that a tap or a stroke loaded on the
+  spot would not get; or while the dashed ring shows. The player then runs the last steps to the ball by himself and dives as soon as
+  it is near enough. Also: letting go of a loaded stroke within a moment of running. It takes the speed of the run along, so
+  standing players gain nothing. Not for a ball that was within reach before, or that is going out.
 - **Contact** 0.16-0.40 s later, with a fixed low quality (`dive_quality` 0.35): a floating slice, or a lob with LOB.
 - **Price**: `dive_down` 1.2 s on the ground, then half speed for 0.4 s.
 - The CPU dives by the same rules, on Easy 50 %, Normal 80 %, Hard 95 % of the time.
@@ -475,7 +476,8 @@ refresh rate. Several on-court aids are rendered (`src/entities/ball.js`, `src/r
   sphere around the player (centre 1.15 m up, radius = reach; a smash gets 0.8 m further than
   that, §6.3), in the circle's colours, so
   a ball that is too high can be told from a swing that is early or late.
-- **Dashed ring** round the reach circle (`host_dive_cue`) — a dive gets this ball: dim = in a moment, bright = now.
+- **Dashed ring** round the reach circle (`host_dive_cue`) — the best possible run would not get to this ball, a dive does, and there is
+  time left to press (`ring_lead` 0.45 s).
 - **Open-court highlight** (`host_open_court`, `open_court_enabled`) — a translucent green
   patch on the side the CPU has vacated while you're on strike, marking where a winner is.
 - **Move-hint arrow** — points toward the sweet spot (turns into a green ◎ when you're on

@@ -68,3 +68,43 @@ test "the momentum of a run is gone after a moment of standing" {
   assert_true(momentum(5.0, 0.2) > 2.0 && momentum(5.0, 0.2) < 3.0)
   assert_eq(momentum(5.0, 0.5), 0.0)
 }
+
+///|
+/// `free`: m/s of the runner whom the ring is about, 0 = the feet are planted.
+fn way_for(b : @physics.Ball, bounced : Bool, free : Double) -> (Double, Double, Double)? {
+  dive_ahead(
+    b, @physics.surface_hard, bounced, 1.0, 0.0, 12.0, 8.0, 2.3, free, 0.1, 10.0, 1.2,
+    0.1,
+  )
+}
+
+///|
+test "no ring for a ball that a run gets to, whichever way the player runs now" {
+  assert_true(way_for(passing(4.0), true, 8.0) is None)
+  assert_true(way_for(passing(-4.0), true, 8.0) is None)
+  assert_true(way_for(passing(4.0), true, 0.0) is Some(_))
+}
+
+///|
+test "a ring for a ball that is a little too far for a run, none for a hopeless one" {
+  match way_for(passing(5.3), true, 8.0) {
+    Some((x, _, last)) => {
+      assert_true(x > 0.8)
+      assert_true(last >= 0.25)
+    }
+    None => fail("no ring")
+  }
+  assert_true(way_for(passing(9.0), true, 8.0) is None)
+}
+
+///|
+test "a slow ball that is still there after more than a second needs no dive" {
+  let b = @physics.make_ball()
+  b.px = 3.0
+  b.py = 2.0
+  b.pz = 1.0
+  b.vx = 0.0
+  b.vy = 5.0
+  b.vz = 2.5
+  assert_true(way_for(b, false, 8.0) is None)
+}
