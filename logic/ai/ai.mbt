@@ -246,6 +246,7 @@ pub(all) struct AiCtx {
   game_time : Double
   can_hit : Bool
   bounced : Bool
+  busy : Double // seconds until the CPU can move again (after a dive)
   is_return : Bool // this stroke is the return of serve (rally_shots == 0)
 }
 
@@ -340,7 +341,7 @@ fn pick_intercept(
   let mut fallback_bad = 1.0e18
   for p in opts {
     let dist = @vec.hypot2(p.x - ctx.cpu_x, p.z - ctx.cpu_z)
-    let arrive = travel_time(dist, vmax, accel) + 0.08
+    let arrive = travel_time(dist, vmax, accel) + 0.08 + ctx.busy
     let spare = p.t - arrive
     let in_bounds = @vec.dabs(p.z) <= z_reach
     if spare >= 0.05 && in_bounds {
@@ -376,6 +377,40 @@ fn seek(from_x : Double, from_z : Double, to_x : Double, to_z : Double, deadzone
   }
   let soft = @vec.dmin(d / 0.8, 1.0)
   (dx / d * soft, dz / d * soft)
+}
+
+///|
+/// How often a CPU of this level throws itself at a ball it will not reach otherwise.
+pub fn dive_rate(ai : Ai) -> Double {
+  match ai.diff.id {
+    "hard" => 0.95
+    "easy" => 0.50
+    _ => 0.80
+  }
+}
+
+///|
+/// Does the CPU believe that the ball is going out?
+pub fn lets_go(ai : Ai) -> Bool {
+  ai.landing_out
+}
+
+///|
+/// The CPU dives instead of swinging: (lob?, aim across). `human_z`: how far the
+/// opponent is from the net.
+pub fn dive_shot(
+  ai : Ai,
+  human_x : Double,
+  human_z : Double,
+  cpu_x : Double,
+  rng : @rng.Gauss,
+) -> (Bool, Double) {
+  ai.committed = true
+  remember(ai, human_x, cpu_x)
+  let lob = human_z < net_play_z || rng.uniform() < 0.4
+  // away from where the opponent stands (its own right is -x)
+  let aim = if @vec.dabs(human_x) < 0.8 { 0.0 } else { @vec.dsign(human_x) }
+  (lob, aim)
 }
 
 // Called every fixed step during RALLY when the CPU may play the ball.

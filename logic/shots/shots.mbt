@@ -224,6 +224,21 @@ pub fn reach_extra(
 }
 
 ///|
+/// How far (m) a swing with this stroke reaches sideways in all.
+pub fn swing_reach(
+  stats : Stats,
+  ty : ShotType,
+  ball_y : Double,
+  ball_z : Double,
+  side : @rules.Side,
+) -> Double {
+  let human = side == @rules.P && !@tuning.cpu_p_active()
+  @physics.reach(stats.rea) +
+  (if human { reach_grace } else { 0.0 }) +
+  reach_extra(ty, ball_y, ball_z, side)
+}
+
+///|
 /// Share of the quality left (1 = all) when the ball skids in low off a volley:
 /// it has to be dug out from around the ankles.
 fn low_ball_factor(ball_y : Double, aid : Bool) -> Double {
@@ -540,12 +555,18 @@ pub fn compute_stroke(
   volley~ : Bool = false,
   reach_mul~ : Double = 1.0,
   off_volley~ : Bool = false,
+  dive_q~ : Double = 0.0, // > 0: met in a dive, with this quality
 ) -> Stroke? {
-  let cq = contact_quality(
-    player_x, player_z, ball_x, ball_y, ball_z, vx, vy, vz, stats, side,
-    reach_mul~,
-    extra=reach_extra(shot_type, ball_y, ball_z, side),
-  )
+  let dive = dive_q > 0.0
+  let cq = if dive {
+    { q: dive_q, whiff: false, d: dive_arm, stretched: false }
+  } else {
+    contact_quality(
+      player_x, player_z, ball_x, ball_y, ball_z, vx, vy, vz, stats, side,
+      reach_mul~,
+      extra=reach_extra(shot_type, ball_y, ball_z, side),
+    )
+  }
   if cq.whiff {
     return None
   }
@@ -563,10 +584,13 @@ pub fn compute_stroke(
   if cq.stretched && typ != Slice && !(human && smash_ball) {
     typ = Lob // forced defensive ball
   }
+  if dive && typ != Lob {
+    typ = Slice // lying in the air one can only block the ball back
+  }
   // Smash: a high point in the forecourt hit Flat becomes a downward bomb.
   // (Only when Flat was asked for: a high topspin volley is still a volley.)
   let is_smash = typ == Flat && smash_ball
-  let do_volley = volley && !is_smash
+  let do_volley = volley && !is_smash && !dive
   // A flat groundstroke has the widest hitting zone: it has no spin to bring a
   // loose contact down, so the same miss of the sweet spot costs it less.
   let flat_drive = typ == Flat && !is_smash && !do_volley
@@ -578,7 +602,7 @@ pub fn compute_stroke(
   } else {
     0.0
   }
-  let q = q0 + (1.0 - q0) * forgive
+  let q = if dive { dive_q } else { q0 + (1.0 - q0) * forgive }
   let z_sign = match side {
     @rules.P => -1.0
     @rules.C => 1.0
@@ -604,7 +628,7 @@ pub fn compute_stroke(
     (@tuning.t.aim_corner_margin, @tuning.t.aim_deep_margin, @tuning.t.aim_safe_depth)
   }
   // the human pressed lob, and is not only fending off a ball at full stretch
-  let chosen_lob = human && shot_type == Lob
+  let chosen_lob = human && shot_type == Lob && !dive
   let natural_z = match typ {
     Flat => 7.0
     Topspin => 7.5
@@ -670,6 +694,9 @@ pub fn compute_stroke(
   // A chosen lob: charge sends it higher and deeper, a poor contact leaves it
   // low and short, where it is smashed.
   let mut apex : Double? = None
+  if dive && typ == Lob {
+    apex = Some(lob_forced_apex)
+  }
   if chosen_lob {
     let h = lob_apex(len_ctrl, cc)
     // at full stretch it is at least the lob every other shot turns into
@@ -740,7 +767,7 @@ pub fn compute_stroke(
   // a volley is a precise block -> much tighter aim
   // and a lob has a little more court to come down in
   let aim_acc = (if perfect { 0.6 } else { 1.0 }) *
-    (if do_volley { 0.4 } else if chosen_lob { 0.9 } else { 1.0 })
+    (if do_volley { 0.4 } else if dive { 0.6 } else if chosen_lob { 0.9 } else { 1.0 })
   // error model
   let err_mul = @physics.err_mul_base(stats.ctl) *
     (1.0 + @tuning.t.err_quality_gain * (1.0 - q))
@@ -906,7 +933,7 @@ pub fn compute_stroke(
     volley: do_volley,
     shot_type: typ,
     stretched: cq.stretched,
-    note: if !human {
+    note: if !human || dive {
       ""
     } else if perfect {
       // a flat or a slice is forgiven a lot: praise only what was clean

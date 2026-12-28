@@ -15,6 +15,7 @@ fn ctx_for(human_x : Double, human_z : Double, cpu_x : Double) -> AiCtx {
     game_time: 0.0,
     can_hit: true,
     bounced: true,
+    busy: 0.0,
     is_return: false,
   }
 }

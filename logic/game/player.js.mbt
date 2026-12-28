@@ -35,6 +35,16 @@ struct Player {
   mut pending_aim_x : Double
   mut pending_aim_depth : Double
   mut pending_charge : Double
+  // the run a dive takes off from: the last one, and how long ago it stopped
+  mut ran_x : Double
+  mut ran_z : Double
+  mut stood : Double
+  mut dive : @shots.Dive? // from the take-off until the player is up again
+  mut dive_t : Double
+  mut dive_hit : Bool
+  mut dive_type : @shots.ShotType
+  mut dive_aim : Double
+  mut slow_t : Double // getting going again after a dive
 }
 
 ///|
@@ -77,12 +87,21 @@ fn create_player(
     pending_aim_x: 0.0,
     pending_aim_depth: 0.0,
     pending_charge: 0.0,
+    ran_x: 0.0,
+    ran_z: 0.0,
+    stood: 1.0,
+    dive: None,
+    dive_t: 0.0,
+    dive_hit: false,
+    dive_type: Slice,
+    dive_aim: 0.0,
+    slow_t: 0.0,
   }
 }
 
 ///|
 fn Player::start_swing(self : Player, ty : @shots.ShotType, fh : Bool) -> Bool {
-  if self.swinging {
+  if self.swinging || self.diving() {
     return false
   }
   self.serve_anim = false // a lingering follow-through must not block a hit
@@ -93,6 +112,93 @@ fn Player::start_swing(self : Player, ty : @shots.ShotType, fh : Bool) -> Bool {
   self.contact_done = false
   true
 }
+
+///|
+fn Player::diving(self : Player) -> Bool {
+  match self.dive {
+    Some(_) => true
+    None => false
+  }
+}
+
+///|
+/// Seconds until the player is on the feet again; 0 = already.
+fn Player::down_for(self : Player) -> Double {
+  match self.dive {
+    Some(d) => @vec.dmax(0.0, d.t + @tuning.t.dive_down - self.dive_t)
+    None => 0.0
+  }
+}
+
+///|
+/// The momentum left of the last run.
+fn Player::carried(self : Player) -> (Double, Double) {
+  let share = @shots.momentum(1.0, self.stood)
+  (self.ran_x * share, self.ran_z * share)
+}
+
+///|
+fn Player::start_dive(
+  self : Player,
+  d : @shots.Dive,
+  ty : @shots.ShotType,
+  aim : Double,
+) -> Unit {
+  self.dive = Some(d)
+  self.dive_t = 0.0
+  self.dive_hit = false
+  self.dive_type = ty
+  self.dive_aim = aim
+  self.swinging = false
+  self.charging = false
+  self.serve_anim = false
+}
+
+///|
+/// One step of a dive: the flight, a short slide, lying, getting up.
+fn Player::dive_step(self : Player, d : @shots.Dive, dt : Double) -> Unit {
+  self.dive_t = self.dive_t + dt
+  self.vel_x = 0.0 // for everybody who asks whether this player runs
+  self.vel_z = 0.0
+  self.stood = 1.0
+  let after = self.dive_t - d.t
+  let speed = d.len / d.t
+  let v = if after <= 0.0 {
+    speed
+  } else if after < dive_slide {
+    dive_slide_share * speed * (1.0 - after / dive_slide)
+  } else {
+    0.0
+  }
+  self.pos_x = @vec.clampd(
+    self.pos_x + d.dx * v * dt,
+    @physics.player_x_min,
+    @physics.player_x_max,
+  )
+  let z = self.pos_z + d.dz * v * dt
+  self.pos_z = match self.side {
+    @rules.P => @vec.clampd(z, dive_net_gap, @physics.player_z_max)
+    @rules.C => @vec.clampd(z, -@physics.player_z_max, -dive_net_gap)
+  }
+  if after >= @tuning.t.dive_down {
+    self.dive = None
+    self.slow_t = dive_slow_dur
+    self.stiff_t = 0.0 // the time on the ground was more than that
+    self.whiff_cd = 0.0
+  }
+}
+
+///|
+let dive_slide : Double = 0.25 // seconds of sliding after the contact ...
+
+///|
+let dive_slide_share : Double = 0.45 // ... beginning at this share of the speed of the flight
+
+///|
+let dive_net_gap : Double = 1.9 // the body never comes nearer to the net (m)
+
+///|
+let dive_slow_dur : Double = 0.4 // seconds at half speed once up again
 
 ///|
 fn Player::start_serve_anim(self : Player) -> Unit {
@@ -111,6 +217,9 @@ fn Player::place(self : Player, x : Double, z : Double) -> Unit {
   self.pos_z = z
   self.vel_x = 0.0
   self.vel_z = 0.0
+  self.stood = 1.0
+  self.dive = None
+  self.slow_t = 0.0
 }
 
 // fixed-step movement; any non-zero move input snaps immediately to a constant
@@ -126,6 +235,13 @@ fn Player::update(
 ) -> Unit {
   self.was_x = self.pos_x
   self.was_z = self.pos_z
+  match self.dive {
+    Some(d) => {
+      self.dive_step(d, dt)
+      return
+    }
+    None => ()
+  }
   // post-impact stiffness nearly halts movement briefly after a hit
   let slow = if self.stiff_t > 0.0 {
     stiff_factor
@@ -136,12 +252,22 @@ fn Player::update(
   }
   let move_len = @vec.hypot2(move_x, move_z)
   if move_len > 1.0e-6 {
-    let speed = self.max_speed * slow * pace
+    let speed = self.max_speed * slow * pace * (if self.slow_t > 0.0 { 0.5 } else { 1.0 })
     self.vel_x = move_x / move_len * speed
     self.vel_z = move_z / move_len * speed
   } else {
     self.vel_x = 0.0
     self.vel_z = 0.0
+  }
+  if move_len > 1.0e-6 && slow == 1.0 {
+    self.ran_x = self.vel_x
+    self.ran_z = self.vel_z
+    self.stood = 0.0
+  } else {
+    self.stood = self.stood + dt
+  }
+  if self.slow_t > 0.0 {
+    self.slow_t = self.slow_t - dt
   }
   self.pos_x = self.pos_x + self.vel_x * dt
   self.pos_z = self.pos_z + self.vel_z * dt

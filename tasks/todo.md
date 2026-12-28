@@ -550,3 +550,14 @@ Design: `design_docs/view-and-presence.md`
 - [x] Body lean, stick walk, gamepad, even motion at any refresh rate
 - [x] Key guide out of the way, CPU in red
 - [x] `npm run presentation:check`
+
+## Dives and matchday (third UX round)
+
+Design, review and results: `design_docs/dives-and-matchday.md`
+
+- [x] Diving saves for the player (tap at full run in the dashed ring) and for the CPU, by the same rules
+- [x] Umpire, ball kids and benches; the server bounces the ball; clapping in time before big points
+- [x] Opening shot for the first match of a visit; the match setup is remembered
+- [x] Replay of a point won after a dive, slower at the dive
+- [x] Points won by scripted players: within 2.4 points of before on every level (2100-5300 points per case)
+- [x] Tests: rules of the dive, every tap in the bright ring dives, 330 dives in `npm run motion:check`

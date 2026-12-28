@@ -15,7 +15,8 @@ const [MY_SHIRT, CPU_SHIRT] = SHIRTS.map((c) => parseInt(c.slice(1), 16));
 const REACH_IDLE = 0x3988ff; // blue
 const REACH_HOT = 0xff50a0;  // pink (ball in range)
 
-export function createRenderHost(scene, audio = null) {
+// `onFall(side)`: a diving player has come down on the court.
+export function createRenderHost(scene, audio = null, onFall = () => {}) {
   let court = null;
   let ball = null;
   let hitEffect = null;
@@ -121,6 +122,8 @@ export function createRenderHost(scene, audio = null) {
       if (court) court.userData.crowd.setCalm(reducedMotion);
     },
     // the stands applaud what audio lets you hear
+    clapAlong() { if (court) court.userData.crowd.clapAlong(); },
+    hushCrowd() { if (court) court.userData.crowd.hush(); },
     crowdReact(kind) {
       if (court && kind !== 'groan') court.userData.crowd.cheer(kind === 'cheer' ? 3 : 1.6);
     },
@@ -152,7 +155,16 @@ export function createRenderHost(scene, audio = null) {
     serveAnim(side, on, kind) {
       const p = players[side];
       if (p) p.serveAnim(on, kind);
+      const other = players[side ^ 1];
+      if (other && !on) other.receive();
     },
+    dive(side, dx, dz, x, y, z, t) {
+      const p = players[side];
+      if (p) p.startDive(dx, dz, x, y, z, t);
+    },
+    // the server waits before beginning to bounce the ball
+    holdServe() { for (const p of players) if (p) p.holdServe(); },
+    setDiveCue(level) { if (players[0]) players[0].setDiveCue(level); },
     serveStruck(side, kind) {
       const p = players[side];
       if (p) p.serveStruck(kind);
@@ -213,6 +225,16 @@ export function createRenderHost(scene, audio = null) {
       const bs = ball ? ball.state : null;
       if (players[0]) players[0].tick(dt, bs);
       if (players[1]) players[1].tick(dt, bs);
+      if (ball) {
+        const server = players.find((p) => p && p.heldBall);
+        ball.showHeld(server ? server.heldBall : null);
+        if (server && server.ballTapped && audio && !bs.active) audio.sfxServeBall(server.pos.x, server.pos.z);
+      }
+      for (const p of players) {
+        if (!p || !p.thud) continue;
+        if (audio) audio.sfxFall(p.pos.x, p.pos.z);
+        onFall(p.side);
+      }
       if (ball) ball.tick(dt);
       if (hitEffect) hitEffect.tick(dt);
       if (court) court.userData.crowd.tick(dt, bs);

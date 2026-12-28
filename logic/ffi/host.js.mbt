@@ -457,3 +457,34 @@ pub extern "js" fn host_view_changed(h : Host, view : String) -> Unit =
 // (settings, or a replay of the same point, may say no)
 pub extern "js" fn host_close_up(h : Host, side : Int) -> Bool =
   "(h,s)=>h.closeUp?h.closeUp(s):false"
+
+// ---------------- dives ----------------
+
+///|
+// A player takes off: which way, and where (m) and in how many seconds the ball is met.
+pub extern "js" fn host_dive(
+  h : Host,
+  side : Int,
+  dx : Double,
+  dz : Double,
+  x : Double,
+  y : Double,
+  z : Double,
+  t : Double,
+) -> Unit =
+  "(h,s,dx,dz,x,y,z,t)=>{if(h.dive)h.dive(s,dx,dz,x,y,z,t)}"
+
+///|
+// Would a dive get the ball that a swing will not? 0 no, 1 soon, 2 now.
+pub extern "js" fn host_dive_cue(h : Host, level : Int) -> Unit =
+  "(h,n)=>{if(h.diveCue)h.diveCue(n)}"
+
+// ---------------- the last match's settings ----------------
+
+///|
+// "difficulty,style,games" as indices; "" if unknown.
+pub extern "js" fn host_load_setup(h : Host) -> String = "(h)=>h.loadSetup?h.loadSetup():''"
+
+///|
+pub extern "js" fn host_save_setup(h : Host, difficulty : Int, style : Int, games : Int) -> Unit =
+  "(h,d,s,g)=>{if(h.saveSetup)h.saveSetup(`${d},${s},${g}`)}"
