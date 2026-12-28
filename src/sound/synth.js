@@ -7,6 +7,8 @@
 // things that touch, plus the noise of felt, strings, rubber or grit rubbing.
 // That is what makes a harder hit brighter and not only louder.
 
+import { BLOCKS } from './space.js';
+
 const TAU = Math.PI * 2;
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 const lerp = (a, b, t) => a + (b - a) * t;
@@ -407,7 +409,8 @@ export function renderToss({ sr, seed = 1 }) {
 // ------------------------------------------------------------------- voices
 //
 // The crowd takes tens of milliseconds to render, so those functions are
-// generators: they pause every few milliseconds of work and return [left, right].
+// generators: they pause every few milliseconds of work and return one channel for each
+// block of spectators (BLOCKS in space.js), who are then heard from where they sit.
 
 // first three formants (Hz) of the vowels a crowd or a player makes
 const VOWELS = {
@@ -418,17 +421,15 @@ const VOWELS = {
 };
 
 /**
- * One voice into L/R. `pitch(u)` gives Hz and `level(u)` the loudness over the
+ * One voice, added to `out`. `pitch(u)` gives Hz and `level(u)` the loudness over the
  * voice's own 0..1; the vowel glides from `from` to `to`.
  */
-function voice(L, R, { at, dur, pitch, level, from, to, size = 1, breath = 0.25, pan = 0, gain = 1 }, rng, sr) {
+function voice(out, { at, dur, pitch, level, from, to, size = 1, breath = 0.25, gain = 1 }, rng, sr) {
   const start = samplesFor(at, sr);
-  const n = Math.min(L.length - start, samplesFor(dur, sr));
+  const n = Math.min(out.length - start, samplesFor(dur, sr));
   if (n <= 0) return;
   const a = VOWELS[from];
   const b = VOWELS[to];
-  const gl = gain * Math.cos(((pan + 1) * Math.PI) / 4);
-  const gr = gain * Math.sin(((pan + 1) * Math.PI) / 4);
   const vib = 4.5 + rng() * 1.5;
   const vib0 = rng() * TAU;
   const y1 = [0, 0, 0]; const y2 = [0, 0, 0];
@@ -462,9 +463,7 @@ function voice(L, R, { at, dur, pitch, level, from, to, size = 1, breath = 0.25,
       y2[k] = y1[k]; y1[k] = v;
       y += v;
     }
-    const e = level(u);
-    L[start + i] += y * e * gl;
-    R[start + i] += y * e * gr;
+    out[start + i] += y * level(u) * gain;
   }
 }
 
@@ -472,11 +471,10 @@ function voice(L, R, { at, dur, pitch, level, from, to, size = 1, breath = 0.25,
 export function renderGrunt(power, { sr, seed = 1 }) {
   const rng = makeRng(seed);
   const out = new Float32Array(samplesFor(0.42, sr));
-  const spare = new Float32Array(out.length);
   const f = lerp(135, 190, rng()) * lerp(0.95, 1.15, power);
   const dur = lerp(0.2, 0.34, power);
-  voice(out, spare, {
-    at: 0, dur, from: 'uh', to: rng() < 0.5 ? 'ah' : 'oh', breath: 0.6, pan: -1,
+  voice(out, {
+    at: 0, dur, from: 'uh', to: rng() < 0.5 ? 'ah' : 'oh', breath: 0.6,
     pitch: (u) => f * (u < 0.15 ? lerp(0.85, 1.12, u / 0.15) : lerp(1.12, 0.78, (u - 0.15) / 0.85)),
     level: (u) => Math.min(1, u / 0.08) * (1 - u) ** 1.4,
   }, rng, sr);
@@ -487,11 +485,18 @@ export function renderGrunt(power, { sr, seed = 1 }) {
   return finish(out, 1, sr);
 }
 
-function finishStereo(L, R, peak) {
+const silent = (len, sr) => BLOCKS.map(() => new Float32Array(samplesFor(len, sr)));
+
+/** Scales all blocks alike, so that together they peak at `peak`. */
+function finishBlocks(out, peak) {
   let m = 1e-9;
-  for (let i = 0; i < L.length; i++) m = Math.max(m, Math.abs(L[i]), Math.abs(R[i]));
-  for (let i = 0; i < L.length; i++) { L[i] *= peak / m; R[i] *= peak / m; }
-  return [L, R];
+  for (let i = 0; i < out[0].length; i++) {
+    let v = 0;
+    for (const x of out) v += x[i];
+    m = Math.max(m, Math.abs(v));
+  }
+  for (const x of out) for (let i = 0; i < x.length; i++) x[i] *= peak / m;
+  return out;
 }
 
 /**
@@ -501,8 +506,7 @@ function finishStereo(L, R, peak) {
 export function* renderApplause(eager, { sr, seed = 1 }) {
   const rng = makeRng(seed);
   const len = lerp(1.9, 3.4, eager);
-  const L = new Float32Array(samplesFor(len, sr));
-  const R = new Float32Array(L.length);
+  const out = silent(len, sr);
   // a clap is an air pop between two palms: cupped hands low, flat hands high
   const claps = [];
   for (let i = 0; i < 28; i++) {
@@ -514,24 +518,19 @@ export function* renderApplause(eager, { sr, seed = 1 }) {
   }
   const people = Math.round(lerp(38, 95, eager));
   for (let p = 0; p < people; p++) {
-    const pan = rng() * 1.7 - 0.85;
+    const x = out[Math.floor(rng() * out.length)];
     const near = 0.18 + 0.82 * rng() ** 3;
-    const gl = near * Math.cos(((pan + 1) * Math.PI) / 4);
-    const gr = near * Math.sin(((pan + 1) * Math.PI) / 4);
     const gap = lerp(0.19, 0.31, rng());
     const mine = claps[Math.floor(rng() * claps.length)];
     const stop = len * lerp(0.45, 0.97, rng());
     for (let t = 0.05 + 0.4 * rng() ** 1.5; t < stop; t += gap * (0.9 + 0.2 * rng())) {
       const fade = Math.min(1, (stop - t) / 0.5) * (0.75 + 0.5 * rng());
       const s = samplesFor(t, sr);
-      for (let i = 0; i < mine.length && s + i < L.length; i++) {
-        L[s + i] += mine[i] * gl * fade;
-        R[s + i] += mine[i] * gr * fade;
-      }
+      for (let i = 0; i < mine.length && s + i < x.length; i++) x[s + i] += mine[i] * near * fade;
     }
     if (p % 8 === 7) yield;
   }
-  return finishStereo(L, R, 1);
+  return finishBlocks(out, 1);
 }
 
 /** When the stands clap in time before a big point (s): slowly, then faster. */
@@ -542,13 +541,10 @@ export const CLAPS = (() => {
 })();
 export function* renderClapAlong({ sr, seed = 1 }) {
   const rng = makeRng(seed);
-  const L = new Float32Array(samplesFor(3.2, sr));
-  const R = new Float32Array(L.length);
+  const out = silent(3.2, sr);
   for (let p = 0; p < 70; p++) {
-    const pan = rng() * 1.7 - 0.85;
+    const x = out[Math.floor(rng() * out.length)];
     const near = 0.18 + 0.82 * rng() ** 3;
-    const gl = near * Math.cos(((pan + 1) * Math.PI) / 4);
-    const gr = near * Math.sin(((pan + 1) * Math.PI) / 4);
     const c = new Float32Array(samplesFor(0.05, sr));
     const f = lerp(750, 2300, rng());
     burst(c, { attack: 0.0006, tau: lerp(0.0035, 0.008, rng()), lo: f * 0.65, hi: f * 1.6, amp: 1 }, rng, sr);
@@ -558,41 +554,39 @@ export function* renderClapAlong({ sr, seed = 1 }) {
       if (beat < joins) continue;
       const s = samplesFor(beat + off + 0.012 * rng(), sr);
       const v = 0.8 + 0.4 * rng();
-      for (let i = 0; i < c.length && s + i < L.length; i++) { L[s + i] += c[i] * gl * v; R[s + i] += c[i] * gr * v; }
+      for (let i = 0; i < c.length && s + i < x.length; i++) x[s + i] += c[i] * near * v;
     }
     if (p % 8 === 7) yield;
   }
-  return finishStereo(L, R, 1);
+  return finishBlocks(out, 1.4);
 }
 
 /** The stands reacting together. kind: 'groan' | 'cheer' | 'ooh'. */
 export function* renderCrowdVoices(kind, { sr, seed = 1 }) {
   const rng = makeRng(seed);
   const len = kind === 'cheer' ? 1.7 : 1.35;
-  const L = new Float32Array(samplesFor(len, sr));
-  const R = new Float32Array(L.length);
+  const out = silent(len, sr);
   const shape = {
     groan: { from: 'oh', to: 'oo', bend: [1.08, 0.74], rise: 0.22 },
     cheer: { from: 'uh', to: 'ah', bend: [1.0, 1.22], rise: 0.18 },
     ooh: { from: 'oo', to: 'oh', bend: [0.92, 1.16], rise: 0.3 },
   }[kind] || null;
-  if (!shape) return finishStereo(L, R, 1);
+  if (!shape) return out;
   for (let i = 0; i < 26; i++) {
     const high = rng() < 0.45;
     const f = (high ? lerp(185, 265, rng()) : lerp(98, 150, rng())) * (kind === 'cheer' ? 1.35 : 1);
     const wide = 0.9 + rng() * 0.25;
-    voice(L, R, {
+    voice(out[Math.floor(rng() * out.length)], {
       at: 0.2 * rng() ** 1.3, dur: len * lerp(0.5, 0.82, rng()), from: shape.from, to: shape.to,
-      size: high ? 1.14 : lerp(0.95, 1.04, rng()), breath: 0.5, pan: rng() * 1.6 - 0.8, gain: 0.25 + 0.75 * rng() ** 2,
+      size: high ? 1.14 : lerp(0.95, 1.04, rng()), breath: 0.5, gain: 0.25 + 0.75 * rng() ** 2,
       pitch: (u) => f * lerp(shape.bend[0], shape.bend[1] * wide, u),
       level: (u) => Math.min(1, u / shape.rise) * Math.min(1, (1 - u) / 0.5) ** 1.3,
     }, rng, sr);
     yield;
   }
   // heard across a court: the highs are gone
-  filter(L, 'high', 90, 0.7, sr); filter(R, 'high', 90, 0.7, sr);
-  filter(L, 'low', 3000, 0.6, sr); filter(R, 'low', 3000, 0.6, sr);
-  return finishStereo(L, R, 1);
+  for (const x of out) { filter(x, 'high', 90, 0.7, sr); filter(x, 'low', 3000, 0.6, sr); }
+  return finishBlocks(out, 1.4);
 }
 
 /**
@@ -603,12 +597,11 @@ export function* renderMurmur({ sr, seed = 1, sec = 7 }) {
   const rng = makeRng(seed);
   const lap = samplesFor(0.8, sr);
   const n = samplesFor(sec, sr);
-  const L = new Float32Array(n + lap);
-  const R = new Float32Array(n + lap);
+  const out = BLOCKS.map(() => new Float32Array(n + lap));
   const names = Object.keys(VOWELS);
   for (let p = 0; p < 13; p++) {
     const f = rng() < 0.45 ? lerp(180, 235, rng()) : lerp(95, 140, rng());
-    const pan = rng() * 1.8 - 0.9;
+    const x = out[(p * 5) % out.length]; // somebody in every block
     const gain = 0.3 + 0.7 * rng();
     let t = rng() * 0.8;
     while (t < sec + 0.8) { // phrases of syllables, then a pause to listen
@@ -616,8 +609,8 @@ export function* renderMurmur({ sr, seed = 1, sec = 7 }) {
       for (let k = 0; k < left; k++) {
         const d = lerp(0.1, 0.24, rng());
         const tone = f * lerp(1.12, 0.9, k / left) * (0.94 + rng() * 0.12);
-        voice(L, R, {
-          at: t, dur: d, from: names[Math.floor(rng() * 4)], to: names[Math.floor(rng() * 4)], breath: 0.3, pan, gain,
+        voice(x, {
+          at: t, dur: d, from: names[Math.floor(rng() * 4)], to: names[Math.floor(rng() * 4)], breath: 0.3, gain,
           pitch: () => tone, level: (u) => Math.sin(Math.PI * u) ** 0.8,
         }, rng, sr);
         t += d * (0.95 + rng() * 0.3);
@@ -626,52 +619,50 @@ export function* renderMurmur({ sr, seed = 1, sec = 7 }) {
       yield;
     }
   }
-  const air = [new Float32Array(L.length), new Float32Array(L.length)];
-  for (const a of air) {
+  yield;
+  for (const x of out) { filter(x, 'high', 90, 0.7, sr); filter(x, 'low', 950, 0.6, sr); }
+  finishBlocks(out, 1);
+  const loop = [];
+  for (const x of out) { // the air of a place full of people, and the join
     let y = 0;
-    for (let i = 0; i < a.length; i++) { y = y * 0.97 + (rng() * 2 - 1) * 0.03; a[i] = y; }
-  }
-  filter(L, 'high', 90, 0.7, sr); filter(R, 'high', 90, 0.7, sr);
-  filter(L, 'low', 950, 0.6, sr); filter(R, 'low', 950, 0.6, sr);
-  finishStereo(L, R, 1);
-  const loop = [L, R].map((x, c) => {
-    const o = new Float32Array(n);
-    for (let i = 0; i < n; i++) o[i] = x[i] + air[c][i] * 0.7;
+    for (let i = 0; i < x.length; i++) { y = y * 0.97 + (rng() * 2 - 1) * 0.03; x[i] += y * 0.35; }
+    const o = x.slice(0, n);
     // equal-power join of the spare end over the start
     for (let i = 0; i < lap; i++) {
       const w = i / lap;
-      o[i] = o[i] * Math.sqrt(w) + (x[n + i] + air[c][n + i] * 0.7) * Math.sqrt(1 - w);
+      o[i] = o[i] * Math.sqrt(w) + x[n + i] * Math.sqrt(1 - w);
     }
-    return o;
-  });
-  return finishStereo(loop[0], loop[1], 1);
+    loop.push(o);
+    yield;
+  }
+  return finishBlocks(loop, 1);
 }
 
 /**
- * Impulse response of the stadium for a sound at one end of the court, heard
- * from behind the near baseline. The delays follow from the walls: a hit at the
- * near end comes back from the wall behind, the sides, the far wall and the far
- * stand; one at the far end already passed them on its way.
+ * Impulse response of the stadium, left and right: the short dark tail that comes from
+ * everywhere at once. (The first answers of the walls have directions of their own:
+ * reflections() in space.js.) The two ears agree on the lows, for which the head is
+ * small, and not on the highs, as in a real place.
  */
-export function renderCourtEcho({ sr, seed = 1, far = false }) {
-  const slaps = far
-    ? [[0.02, 0.8], [0.033, 0.7], [0.036, 0.6], [0.062, 0.35]]
-    : [[0.035, 0.8], [0.06, 0.6], [0.078, 0.45], [0.185, 0.6], [0.21, 0.4]];
+export function renderCourtEcho({ sr, seed = 1 }) {
   const rng = makeRng(seed);
+  const len = samplesFor(1.3, sr);
+  const noise = [0, 1, 2].map(() => Float32Array.from({ length: len }, () => rng() * 2 - 1));
+  const k = 1 - Math.exp((-TAU * 500) / sr);
   const out = [];
-  for (let c = 0; c < 2; c++) {
-    const x = new Float32Array(samplesFor(1.3, sr));
+  for (const own of [noise[1], noise[2]]) {
+    const x = new Float32Array(len);
     let y = 0;
-    for (let i = 0; i < x.length; i++) {
+    let shared = 0;
+    let low = 0;
+    for (let i = 0; i < len; i++) {
       const t = i / sr;
+      shared += (noise[0][i] - shared) * k;
+      low += (own[i] - low) * k;
       const open = Math.exp(-t * 4); // the tail loses its highs as it dies
-      y += (rng() * 2 - 1 - y) * lerp(0.08, 0.6, open);
+      y += (own[i] - low + shared - y) * lerp(0.08, 0.6, open);
       // 60 dB down after 1.4 s
-      x[i] = t < 0.02 ? 0 : y * Math.exp(-t / 0.2) * 0.42 * Math.min(1, (t - 0.02) / 0.05);
-    }
-    for (const [at, g] of slaps) {
-      const s = samplesFor(at * (0.97 + rng() * 0.06), sr);
-      for (let i = 0; i < 60 && s + i < x.length; i++) x[s + i] += (rng() * 2 - 1) * g * 1.5 * Math.exp(-i / 11);
+      x[i] = t < 0.02 ? 0 : y * Math.exp(-t / 0.2) * Math.min(1, (t - 0.02) / 0.05);
     }
     let e = 0;
     for (const v of x) e += v * v;

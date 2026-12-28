@@ -23,3 +23,18 @@ Attribution and usage terms for the audio file used for the ball-hit / serve sou
 - **Direct linking (hotlinking) is prohibited** → at runtime we do not reference the
   Soundeffect Lab URL; the file is **self-hosted** in this directory.
 - **Use as AI-training data and Content ID registration are prohibited.**
+
+# Source of the ear responses (`kemar.bin`)
+
+What the two ears of a dummy head hear from 216 directions, made by
+`scripts/hrtf/build-kemar.py` from:
+
+- **Data**: Bill Gardner and Keith Martin, "HRTF Measurements of a KEMAR Dummy-Head
+  Microphone", MIT Media Lab Perceptual Computing Technical Report #280, May 1994 —
+  https://sound.media.mit.edu/resources/KEMAR/hrtfdoc.txt (normal pinna, taken from the copy in
+  libmysofa, `MIT_KEMAR_normal_pinna.sofa`)
+- **Terms**: "This data is Copyright 1994 by the MIT Media Laboratory. It is provided free
+  with no restrictions on use, provided the authors are cited when the data is used in any
+  research or commercial application."
+- **Changed**: equalised, front and back made more different, shortened to minimum phase
+  and an arrival time, heights -30, 0 and 30 degrees only.

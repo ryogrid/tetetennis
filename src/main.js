@@ -549,11 +549,12 @@ function runReplayFrame(dt) {
   const at = rs.t * 60;
   const row = clip.at(at);
   render.playRow(row, dt * rs.speed);
+  aimReplay(rs, row, dt);
+  audio.listenAt(camera.position.x, camera.position.z, rs.look.yaw, camera.position.y);
   while (rs.heard < clip.sounds.length && clip.sounds[rs.heard].at <= at) {
     const { name, args } = clip.sounds[rs.heard++];
     if (!rs.onEnd) audio.replaySound(name, args); // a saved clip has no sound anyway
   }
-  aimReplay(rs, row, dt);
   render.fitBall(camera, window.innerHeight);
   renderScene();
 }
@@ -575,6 +576,11 @@ function frame(now) {
   gamepad.poll(now);
 
   if (replayState) { runReplayFrame(dt); return; }
+
+  if (render.isActive()) {
+    const { x, z } = render.getPlayer(0).pos;
+    audio.listenAt(x, z);
+  }
 
   arrival.release();
   if (arrival.on && (input.any() || tapped)) endArrival(); // Escape still pauses

@@ -1,7 +1,9 @@
 // Plays every sound of the game with Web Audio. The sounds themselves are
 // rendered in src/sound/synth.js, a few variants of each, so that no two
 // steps, bounces or hits in a row are the same; here they get their loudness,
-// place on the court and echo. Returns the host.audio surface plus initAudio().
+// place on the court and echo. Every sound reaches the two ears as it would if one
+// stood where the player stands (src/sound/space.js): with headphones it comes from
+// its place, ahead, beside or behind. Returns the host.audio surface plus initAudio().
 //
 // The MoonBit logic calls these as:
 //   audio.sfxHit(speed, shot, x, z, jammed, quality), audio.sfxBounce(speed, surfaceId, x, z),
@@ -9,13 +11,16 @@
 //   audio.crowdHush(on), audio.crowdGasp()
 //   audio[name]()  for the no-arg cues (sfxToss, sfxFault, sfxOut, sfxMenu,
 //                  sfxConfirm, sfxReachAlert, sfxPerfect)
-// main.js passes on audio.sfxWall(speed, x, z), and render-host.js calls
-// sfxFootstep / sfxLanding / sfxSlide from the feet.
+// main.js passes on audio.sfxWall(speed, x, z) and tells where the ears are with
+// audio.listenAt(x, z), and render-host.js calls sfxFootstep / sfxLanding / sfxSlide
+// from the feet.
 import racketUrl from './sound/tennis-racket1.mp3?url';
+import earsUrl from './sound/kemar.bin?url';
 import {
   SHOT_TYPES, renderHit, renderBounce, renderNet, renderStep, renderLanding, renderSqueak, renderSlide,
   renderWall, wallGain, renderToss, renderGrunt, renderApplause, renderCrowdVoices, renderMurmur, renderCourtEcho, renderClapAlong, renderFall,
 } from './sound/synth.js';
+import { BLOCKS, CARRY, EARS, airCutoff, bearing, createEars, nearness, plainEars, reflections } from './sound/space.js';
 
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 const lerp = (a, b, t) => a + (b - a) * t;
@@ -24,17 +29,20 @@ const lerp = (a, b, t) => a + (b - a) * t;
 const LEVELS = [0.15, 0.5, 0.9];
 const levelOf = (power) => (power < 0.33 ? 0 : power < 0.7 ? 1 : 2);
 
-const EAR_Z = 13; // the camera sits behind the player's baseline
-
 // The racket leads: everything else is played a little lower. Rare overlaps that
 // would clip are rounded off by a fixed curve, straight up to KNEE. (A compressor
 // would press down the best shots, pump the crowd and add delay.)
 const REST = 0.8;
-const REPLAY = 0.55; // sounds of the ball in a replay
-const HIT = 1.25;
+const HIT = 1;
 const KNEE = 0.8;
 const WALL = 3.2; // wall sounds are stored at a low level (equal energy)
 const BED = 0.035; // the murmur at the normal setting
+const TAIL = 0.18; // how much of a sound the stadium gives back from everywhere
+const EARSHOT = 0.8; // evens out that one ear is louder than a loudspeaker on that side
+const CROWD = 1.8; // all the blocks together
+const BOARDS = 0.32; // and how much the walls give back from where they stand
+// Where sounds happen, m above the court.
+const AT_HIT = 1; const OVERHEAD = 2.6; const AT_BODY = 1.2;
 const HEADROOM = 3; // the curve covers -3..3
 function softClipCurve() {
   const n = 6001;
@@ -51,7 +59,12 @@ export function createAudio() {
   let ctx = null;
   let master = null;
   let rest = null; // everything but the racket
-  let echo = null; // wet busses into the stadium's echo: { near, far } end of the court
+  let echo = null; // wet bus into the stadium's echo
+  let ears = plainEars; // until kemar.bin has arrived
+  let responses = new Map(); // "az,el" -> what the two ears hear from there, as an AudioBuffer
+  const speakers = new Map(); // az -> convolver, for what comes from a fixed direction
+  let stands = null; // where the crowd goes in, one channel per block, and the ways from there to the speakers
+  let ear = { x: 0, y: EARS, z: 12, yaw: 0 }; // the listener's head
   let racket = null; // tennis-racket1.mp3 as samples: a real hit under every synthesized one
   const samples = {}; // optional decoded hit samples by shot type
   let ambientNodes = null; // continuous crowd murmur bed (immersion 03 §3.1)
@@ -162,19 +175,25 @@ export function createAudio() {
     rest.gain.value = REST;
     rest.connect(master);
 
-    // the stadium answers: slaps from the walls and stands, a short dark tail
-    const end = (far) => {
-      const court = ctx.createConvolver();
-      court.normalize = false;
-      court.buffer = toBuffer(renderCourtEcho({ sr: ctx.sampleRate, far, seed: far ? 2 : 1 }));
-      court.connect(master);
-      const send = ctx.createGain();
-      send.gain.value = 0.2;
-      send.connect(court);
-      return send;
-    };
-    echo = { near: end(false), far: end(true) };
+    // the stadium answers: a short dark tail from everywhere
+    const court = ctx.createConvolver();
+    court.normalize = false;
+    court.buffer = toBuffer(renderCourtEcho({ sr: ctx.sampleRate }));
+    court.connect(master);
+    echo = ctx.createGain();
+    echo.gain.value = TAIL;
+    echo.connect(court);
 
+    // the crowd: every block is heard from its own direction
+    stands = { in: ctx.createGain(), blocks: BLOCKS.map(() => ({ ways: new Map(), az: null })), heard: null };
+    stands.in.channelCount = BLOCKS.length;
+    stands.in.channelCountMode = 'explicit';
+    stands.in.channelInterpretation = 'discrete';
+    stands.split = ctx.createChannelSplitter(BLOCKS.length);
+    stands.in.connect(stands.split);
+    listenAt(ear.x, ear.z, ear.yaw, ear.y);
+
+    loadEars();
     loadSamples(); // optional per-type samples; the synth is used if absent
     loadRacket(); // the bundled racket sample, laid under every hit
 
@@ -193,54 +212,109 @@ export function createAudio() {
 
   // ----------------------------------------------------------------- playback
 
-  /** How a sound at court position (x, z) reaches the camera. */
-  function heardFrom(x = 0, z = EAR_Z, carry = 24) {
-    const away = Math.max(0, EAR_Z - z);
-    const d = Math.hypot(x, away);
-    return {
-      pan: clamp(x / (5.5 + 0.35 * away), -1, 1),
-      near: 1 / (1 + d / carry), // softer than real, so the far side stays readable
-      cutoff: 18000 * Math.exp(-d / 26), // the air and the ground take the highs
-    };
+  // What the ears hear from a direction. Directions close together share a buffer.
+  function response(az, el) {
+    const key = `${Math.round(az / ears.grain)},${Math.round(el / 10)}`;
+    let buf = responses.get(key);
+    if (!buf) responses.set(key, (buf = toBuffer(ears.at(az, Math.round(el / 10) * 10, ctx.sampleRate))));
+    return buf;
+  }
+
+  function convolver(az, el) {
+    const c = ctx.createConvolver();
+    c.normalize = false;
+    c.buffer = response(az, el);
+    return c;
+  }
+
+  /** A standing loudspeaker, so to say, for walls and crowd: one every 15 degrees at most. */
+  const speakerAt = (az) => ((Math.round(az / 15) * 15) + 360) % 360;
+  function speaker(az) {
+    const at = speakerAt(az);
+    let c = speakers.get(at);
+    if (!c) {
+      speakers.set(at, (c = convolver(at, 0)));
+      c.connect(rest);
+    }
+    return c;
+  }
+
+  async function loadEars() {
+    try {
+      const r = await fetch(earsUrl);
+      if (!r.ok) return;
+      ears = createEars(await r.arrayBuffer());
+      responses = new Map();
+      for (const [az, c] of speakers) c.buffer = response(az, 0);
+    } catch { /* left and right only */ }
   }
 
   /**
-   * Plays a buffer at (x, z). `wet` scales what the court echoes back. `dull`
-   * 0..1 takes the highs and the ring away; `carry` (m) = how far the sound carries.
+   * Puts the listener's head at (x, z); `yaw` 0 looks down the court. It is the
+   * player's head and not the camera, which stands behind the wall: nothing would
+   * ever come from behind.
    */
-  function play(buf, { gain, x, z, rate = 1, wet = 1, dull = 0, carry = 24, to = rest }) {
-    const { pan, near, cutoff: open } = heardFrom(x, z, carry);
-    const cutoff = open * (1 - 0.75 * dull);
+  function listenAt(x, z, yaw = 0, y = EARS) {
+    ear = { x, y, z, yaw };
+    if (!stands) return;
+    const was = stands.heard;
+    if (was && Math.hypot(was.x - x, was.z - z) < 0.4 && Math.abs(was.yaw - yaw) < 0.1) return;
+    stands.heard = ear;
+    const t = ctx.currentTime;
+    BLOCKS.forEach(([bx, bz, by], i) => { // the stand one runs to grows louder and moves to the side
+      const block = stands.blocks[i];
+      const { az, d } = bearing(ear, bx, by, bz);
+      const at = speakerAt(az);
+      let way = block.ways.get(at);
+      if (!way) {
+        block.ways.set(at, (way = ctx.createGain()));
+        way.gain.value = 0;
+        stands.split.connect(way, i);
+        way.connect(speaker(az));
+      }
+      if (block.az !== null && block.az !== at) { // over to the next speaker, without a step
+        const old = block.ways.get(block.az).gain;
+        old.cancelScheduledValues(t);
+        old.setTargetAtTime(0, t, 0.1);
+        old.setValueAtTime(0, t + 1.5);
+      }
+      block.az = at;
+      way.gain.cancelScheduledValues(t);
+      way.gain.setTargetAtTime(CROWD * nearness(d, 12), t, 0.1);
+    });
+  }
+
+  /**
+   * Plays a buffer at (x, y, z); without x it is close to the listener's own body.
+   * `wet` scales what the court echoes back. `dull` 0..1 takes the highs and the ring
+   * away; `carry` (m) = how far the sound carries.
+   */
+  function play(buf, { gain, x = ear.x, y = AT_BODY, z = ear.z - 0.5, rate = 1, wet = 1, dull = 0, carry = CARRY, to = rest }) {
+    const { az, el, d } = bearing(ear, x, y, z);
+    const near = nearness(d, carry);
     const src = ctx.createBufferSource();
     src.buffer = buf;
     src.playbackRate.value = rate;
     const air = ctx.createBiquadFilter();
     air.type = 'lowpass';
-    air.frequency.value = Math.min(cutoff, ctx.sampleRate * 0.45);
+    air.frequency.value = Math.min(airCutoff(d) * (1 - 0.75 * dull), ctx.sampleRate * 0.45);
     const g = ctx.createGain();
-    g.gain.value = gain * near;
+    g.gain.value = gain;
     if (dull > 0) { // the strings are choked: the ring dies early
-      g.gain.setValueAtTime(gain * near, ctx.currentTime);
+      g.gain.setValueAtTime(gain, ctx.currentTime);
       g.gain.setTargetAtTime(0, ctx.currentTime + 0.012, lerp(0.09, 0.02, dull));
     }
     src.connect(air).connect(g);
-    let out = g;
-    if (ctx.createStereoPanner) {
-      out = ctx.createStereoPanner();
-      out.pan.value = pan;
-      g.connect(out);
-    }
-    if (quiet) { // a replay is heard from further away
-      const back = ctx.createGain();
-      back.gain.value = REPLAY;
-      out.connect(back);
-      out = back;
-    }
-    out.connect(to);
-    if (wet > 0) { // the echo does not fade with distance as the sound itself does
-      const send = ctx.createGain();
-      send.gain.value = wet / Math.sqrt(near);
-      out.connect(send).connect(z < 0 ? echo.far : echo.near);
+    const loud = (v) => { const n = ctx.createGain(); n.gain.value = v; return n; };
+    g.connect(loud(EARSHOT * near)).connect(convolver(az, el)).connect(to);
+    // the echo does not fade with distance as the sound itself does
+    if (wet > 0) g.connect(loud(wet * Math.sqrt(near))).connect(echo);
+    if (wet >= 0.5) {
+      for (const r of reflections(ear, x, y, z)) {
+        const wait = ctx.createDelay(0.25);
+        wait.delayTime.value = Math.min(r.later, 0.25);
+        g.connect(wait).connect(loud(BOARDS * wet * r.gain)).connect(speaker(r.az));
+      }
     }
     src.start();
   }
@@ -290,7 +364,9 @@ export function createAudio() {
   function sfxGrunt(speed, x, z) {
     if (!ctx) return;
     const v = 0.1 + Math.min(speed / 55, 1) * 0.16;
-    play(take(z < 0 ? 'grunt/cpu' : 'grunt/you'), { gain: v, x, z, rate: around(0.05), wet: 0.6 });
+    // one's own voice comes from one's own mouth, not from the racket
+    const from = z < 0 ? { x, y: EARS, z } : { y: EARS };
+    play(take(z < 0 ? 'grunt/cpu' : 'grunt/you'), { gain: v, ...from, rate: around(0.05), wet: 0.6 });
   }
 
   function setGrunts(on) { gruntsEnabled = !!on; }
@@ -300,7 +376,6 @@ export function createAudio() {
 
   let tensionLevel = 0; // 0..1 match tension (immersion 06 §6.0)
   let crowdLevel = 0.5; // the setting: 0 off, 0.5 normal, 1 loud; covers the whole crowd
-  let quiet = false; // the sounds being played belong to a replay
   let hushed = false; // a point is being played
   let ready = false; // the players are in place for the next one
   let strokes = 0; // in the current rally
@@ -355,16 +430,15 @@ export function createAudio() {
   // Let a ball that just hit the wall be heard before anybody reacts to it.
   const afterWall = () => (ctx.currentTime - wallAt < 0.1 ? 0.3 : 0);
 
-  /** Once more what `name` (one of the sounds of the ball) sounded like, softer. */
+  /** Once more what `name` (one of the sounds of the ball) sounded like, from where the ears are now. */
   function replaySound(name, args) {
-    const was = [quiet, gruntsEnabled, strokes];
-    quiet = true;
+    const was = [gruntsEnabled, strokes];
     gruntsEnabled = false;
     ({ sfxHit, sfxBounce, sfxNet, sfxWall })[name](...args);
-    [quiet, gruntsEnabled, strokes] = was;
+    [gruntsEnabled, strokes] = was;
   }
 
-  /** A crowd recording, everywhere around the court; silent until rendered. */
+  /** A crowd recording, from all the stands; silent until rendered. */
   function playCrowd(name, gain, delay = 0) {
     const e = bank.get(name);
     if (!ctx || !e || crowdLevel === 0) return;
@@ -373,7 +447,7 @@ export function createAudio() {
     src.playbackRate.value = around(0.05);
     const g = ctx.createGain();
     g.gain.value = gain * 2 * crowdLevel;
-    src.connect(g).connect(rest);
+    src.connect(g).connect(stands.in);
     src.start(ctx.currentTime + delay + afterWall());
     voices.push(g);
     src.onended = () => { voices = voices.filter((v) => v !== g); };
@@ -405,7 +479,7 @@ export function createAudio() {
     const dull = jammed ? 0 : clamp((0.85 - quality) / 0.6, 0, 1);
     play(buf, {
       gain: HIT * (0.42 + 0.58 * power) * (jammed ? 0.75 : lerp(1, 0.8, dull)),
-      x, z, rate: around(0.025), wet: jammed ? 0.8 : lerp(2, 0.9, dull), dull, to: master,
+      x, y: shot === 'serve' || shot === 'smash' ? OVERHEAD : AT_HIT, z, rate: around(0.025), wet: jammed ? 0.8 : lerp(2, 0.9, dull), dull, carry: 16, to: master,
     });
   }
 
@@ -414,7 +488,7 @@ export function createAudio() {
     if (!ctx || speed < 0.5) return;
     const power = clamp(speed / 32, 0, 1);
     play(take(`bounce/${surfaceId}/${levelOf(power)}`), {
-      gain: 0.09 + 0.6 * power ** 0.8, x, z, rate: around(0.03), wet: 0.8,
+      gain: 0.09 + 0.6 * power ** 0.8, x, y: 0, z, rate: around(0.03), wet: 0.8,
     });
   }
 
@@ -425,7 +499,7 @@ export function createAudio() {
     if (!ctx || gain === 0) return;
     wallAt = ctx.currentTime;
     const power = clamp(speed / 28, 0, 1);
-    play(take(`wall/${levelOf(power)}`), { gain: WALL * gain, x, z, rate: around(0.03), wet: 0.9, carry: 60 });
+    play(take(`wall/${levelOf(power)}`), { gain: WALL * gain, x, z, rate: around(0.03), wet: 0.9, carry: 25 });
   }
 
   // One foot coming down. `turn` = how much the step changes the run, in m/s:
@@ -434,10 +508,10 @@ export function createAudio() {
     if (!ctx || !footstepsEnabled) return;
     const power = clamp(speed / 7, 0, 1);
     play(take(`step/${surfaceId}/${levelOf(power)}`), {
-      gain: 0.06 + 0.17 * power, x, z, rate: around(0.06), wet: 0.35,
+      gain: 0.06 + 0.17 * power, x, y: 0, z, rate: around(0.06), wet: 0.35,
     });
     if (surfaceId === 'hard' && Math.random() < clamp((turn - 2.5) / 6, 0, 0.6)) {
-      play(take('squeak'), { gain: 0.02 + 0.03 * clamp(turn / 8, 0, 1), x, z, rate: around(0.08), wet: 0.8 });
+      play(take('squeak'), { gain: 0.02 + 0.03 * clamp(turn / 8, 0, 1), x, y: 0, z, rate: around(0.08), wet: 0.8 });
     }
   }
 
@@ -446,26 +520,26 @@ export function createAudio() {
     if (!ctx || !footstepsEnabled) return;
     const power = clamp((impact - 0.6) / 2, 0, 1);
     play(take(`land/${surfaceId}/${levelOf(power)}`), {
-      gain: 0.1 + 0.32 * power, x, z, rate: around(0.05), wet: 0.5,
+      gain: 0.1 + 0.32 * power, x, y: 0, z, rate: around(0.05), wet: 0.5,
     });
   }
 
   // A diving player hits the ground. It is the only sign at the far end: it carries.
   function sfxFall(x, z) {
     if (!ctx || !footstepsEnabled) return;
-    play(take('fall'), { gain: 0.42, x, z, rate: around(0.06), wet: 0.7, carry: 60 });
+    play(take('fall'), { gain: 0.42, x, y: 0.2, z, rate: around(0.06), wet: 0.7, carry: 25 });
   }
 
   // The server's ball on the court before the toss.
   function sfxServeBall(x, z) {
     if (!ctx) return;
-    play(take('bounce/hard/0'), { gain: 0.13, x, z, rate: around(0.03), wet: 1.1, carry: 40 });
+    play(take('bounce/hard/0'), { gain: 0.13, x, y: 0, z, rate: around(0.03), wet: 1.1, carry: 17 });
   }
 
   // Clay slide: grit under the sole for a sliding stop.
   function sfxSlide(speed, x, z) {
     if (!ctx || !footstepsEnabled) return;
-    play(take('slide'), { gain: Math.min(0.05 + speed * 0.018, 0.2), x, z, rate: around(0.08), wet: 0.4 });
+    play(take('slide'), { gain: Math.min(0.05 + speed * 0.018, 0.2), x, y: 0, z, rate: around(0.08), wet: 0.4 });
   }
 
   // Ball into the net at x: `tape` = it clipped the band and hopped on.
@@ -473,7 +547,7 @@ export function createAudio() {
     if (!ctx) return;
     const power = clamp(speed / 30, 0, 1);
     play(take(`net/${tape ? 'tape' : 'body'}/${levelOf(power)}`), {
-      gain: 0.3 + 0.55 * power, x, z: 0, rate: around(0.04), wet: 0.5,
+      gain: 0.3 + 0.55 * power, x, y: 0.8, z: 0, rate: around(0.04), wet: 0.5,
     });
   }
 
@@ -505,7 +579,7 @@ export function createAudio() {
       lfo.connect(lfoG).connect(lp.frequency);
       const g = ctx.createGain();
       g.gain.setValueAtTime(0.0001, ctx.currentTime);
-      src.connect(lp).connect(g).connect(rest);
+      src.connect(lp).connect(g).connect(stands.in);
       src.start();
       lfo.start();
       ambientNodes = { src, lp, g, lfo };
@@ -615,14 +689,14 @@ export function createAudio() {
       g.gain.exponentialRampToValueAtTime(v, t + 0.004);
       g.gain.exponentialRampToValueAtTime(0.0001, t + d);
       osc.connect(g).connect(master);
-      g.connect(echo.near);
+      g.connect(echo);
       osc.start(t);
       osc.stop(t + d + 0.02);
     }
   }
 
   return {
-    initAudio,
+    initAudio, listenAt,
     sfxHit, sfxBounce, sfxCrowd, sfxNet, sfxOut, sfxFault,
     sfxToss, sfxMenu, sfxConfirm, sfxReachAlert, sfxPerfect,
     sfxFall, sfxServeBall, sfxDiveCue, crowdReady,
