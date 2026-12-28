@@ -567,3 +567,13 @@ Design, review and results: `design_docs/dives-and-matchday.md`
 - [x] The ring only shows if no run gets there and there is time left to press
 - [x] A press on the run in the last half second dives when a swing cannot get the ball, with or without the ring
 - [x] Measured with a human-like scripted player (`design_docs/dives-and-matchday.md`, section 12)
+
+## Sound with a place (headphones)
+
+Design and results: `design_docs/binaural-sound.md`
+
+- [x] The ears are at the player's head; hits, bounces, steps, net and walls come from their direction and distance
+- [x] First answers of the four walls and eight blocks of spectators, each from its own direction
+- [x] Replays are heard from where they are seen
+- [x] `npm run sound:check` measures left/right, front/back, distance and reflections
+- [ ] Listening with headphones (not possible here)

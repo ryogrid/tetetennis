@@ -23,7 +23,7 @@ back to the synth.
 3. Ensure the files are served under `audio/samples/` (Vite copies `public/`; for a
    bundled build, place the files + manifest under `public/audio/samples/`).
 
-Loaded samples are played through the same panner and echo as the rendered hits, with a
+Loaded samples are played through the same ears and echo as the rendered hits, with a
 pitch jitter per hit.
 
 ## Credits

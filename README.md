@@ -253,4 +253,6 @@ backends, then `moon build` + the Vite build.
 
 All graphics are procedural. Sound effects are synthesized (`src/sound/synth.js`)
 around one bundled racket hit; `npm run sound:check` renders and checks them, and
-`node scripts/sound-check.mjs --wav DIR` writes them out to listen to.
+`node scripts/sound-check.mjs --wav DIR` writes them out to listen to. With headphones
+they come from their place around the player (`src/sound/space.js`), through the ears of
+the MIT KEMAR dummy head (Gardner and Martin, 1994; see `src/sound/CREDIT.md`).

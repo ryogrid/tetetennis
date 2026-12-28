@@ -10,14 +10,17 @@
 // that a ball struck or bouncing harder is brighter, and that variants differ.
 // Hits are also measured as they are heard, with the bundled recording laid over
 // them, if ffmpeg is there to decode it. For the wall behind the players it checks
-// that the loudness follows the speed of the ball.
+// that the loudness follows the speed of the ball. Last, it measures what the two
+// ears hear from around the court (src/sound/space.js).
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
 import * as synth from '../src/sound/synth.js';
+import * as space from '../src/sound/space.js';
 
 const SR = 48000;
+const SOUND_M_S = 343;
 const wavDir = process.argv.includes('--wav') ? process.argv[process.argv.indexOf('--wav') + 1] : null;
 if (wavDir) mkdirSync(wavDir, { recursive: true });
 
@@ -177,6 +180,64 @@ if (wavDir) wav('murmur', murmur, 22050);
   let step = 0;
   for (let i = 1; i < x.length; i++) step = Math.max(step, Math.abs(x[i] - x[i - 1]));
   check(Math.abs(x[0] - x[x.length - 1]) <= step, 'murmur: a click where it loops');
+}
+
+// --- what the two ears hear of a place (src/sound/space.js) ----------------------
+{
+  const file = readFileSync(new URL('../src/sound/kemar.bin', import.meta.url));
+  const ears = space.createEars(file.buffer.slice(file.byteOffset, file.byteOffset + file.length));
+  const band = (x, lo, hi, sr = SR) => { // mean level, dB
+    let e = 0; let n = 0;
+    for (let f = lo; f < hi; f += 60, n++) {
+      const w = (2 * Math.PI * f) / sr;
+      let re = 0; let im = 0;
+      for (let i = 0; i < x.length; i++) { re += x[i] * Math.cos(w * i); im += x[i] * Math.sin(w * i); }
+      e += re * re + im * im;
+    }
+    return 10 * Math.log10(e / n);
+  };
+  const onset = (x) => { const top = Math.max(...x.map(Math.abs)); return x.findIndex((v) => Math.abs(v) > top * 0.2); };
+  console.log('\nfrom      left ear later   left - right   1.5-3 k   3-5 k   8-15 k');
+  const heard = new Map();
+  for (const az of [0, 30, 60, 90, 120, 150, 180, -90]) {
+    const [l, r] = ears.at(az, 0, SR);
+    const later = ((onset(l) - onset(r)) / SR) * 1e6;
+    const louder = band(l, 1500, 8000) - band(r, 1500, 8000);
+    const at = [[1500, 3000], [3000, 5000], [8000, 15000]].map(([lo, hi]) => band(r, lo, hi));
+    heard.set(az, { later, louder, at });
+    console.log(`${String(az).padStart(4)} deg ${later.toFixed(0).padStart(11)} us ${louder.toFixed(1).padStart(11)} dB   ${at.map((v) => v.toFixed(1).padStart(6)).join('  ')}`);
+    check([...l, ...r].every(Number.isFinite), `ears at ${az}: not finite`);
+    if (az > 0 && az < 180) check(later > 150 && later < 750 && louder < -4, `ears at ${az}: not heard on the right`);
+  }
+  for (const az of [0, 180]) check(heard.get(az).later === 0 && Math.abs(heard.get(az).louder) < 0.1, `ears at ${az}: not in the middle`);
+  check(Math.abs(heard.get(90).later + heard.get(-90).later) < 30, 'ears: left is not the mirror of right');
+  for (const [front, back] of [[0, 180], [30, 150], [60, 120]]) {
+    const differ = heard.get(front).at[1] - heard.get(back).at[1];
+    check(differ > 4, `ears: ${front} and ${back} degrees differ by only ${differ.toFixed(1)} dB at 3-5 kHz`);
+  }
+  for (const sr of [16000, 22050, 44100, 48000, 96000]) { // the same in every browser
+    const [, r] = ears.at(30, 0, sr);
+    check(Math.abs(band(r, 500, 6000, sr) - band(ears.at(30, 0, SR)[1], 500, 6000)) < 0.4, `ears: another level at ${sr} Hz`);
+  }
+
+  const ear = { x: 0, y: space.EARS, z: 12, yaw: 0 };
+  const from = (...p) => space.bearing(ear, ...p);
+  const near = (a, b, by = 1) => Math.abs(a - b) <= by;
+  check(near(from(5, 1.6, 12).az, 90), 'bearing: the right side');
+  check(near(from(-5, 1.6, 12).az, -90), 'bearing: the left side');
+  check(near(from(0, 0, -12).az, 0), 'bearing: ahead');
+  check(near(Math.abs(from(0, 0, 17).az), 180), 'bearing: behind');
+  check(Math.abs(from(0.15, 0, 12).az) < 10, 'bearing: the own foot is under the head, not beside it');
+  check(near(space.bearing({ ...ear, yaw: Math.PI / 2 }, 5, 1.6, 12).az, 0), 'bearing: a turned head');
+  check(space.nearness(1) > 2.5 * space.nearness(24), 'nearness: the far end is hardly softer');
+  // a hit at the far baseline: the wall behind it answers from ahead, at once
+  const back = space.reflections(ear, 0, 1, -12);
+  check(back.length === 4 && back.some((r) => near(r.az, 0) && near(r.later * SOUND_M_S, 13.4, 0.2)), 'reflections: the far wall');
+  check(space.reflections({ ...ear, z: 21 }, 0, 1, 0).length === 0, 'reflections: heard from outside the walls');
+  check(space.reflections(ear, 0, 1, 18.7).length === 3, 'reflections: a wall does not answer itself');
+  const [near4, far4] = [space.bearing(ear, 4, 1, 8).az, space.bearing(ear, 4, 1, -12).az];
+  check(near4 > far4 + 20, 'bearing: a place to the side is further round when it is close');
+  check(drain(synth.renderApplause(0.3, { sr: 22050 })).length === space.BLOCKS.length, 'crowd: one channel per block');
 }
 
 if (problems.length) {

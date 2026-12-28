@@ -515,7 +515,8 @@ length).
 
 Sounds are **rendered at start-up** into short buffers by `src/sound/synth.js` (plain
 arithmetic, no Web Audio, so `npm run sound:check` can render and measure them in Node)
-and played by `src/audio.js`. The only audio file is one bundled racket hit.
+and played by `src/audio.js`. The only audio file is one bundled racket hit; beside it is
+`kemar.bin`, the measured response of a dummy head's ears.
 
 - **Impacts are modelled, not beeped**: a short contact force drives the resonances of what
   touches (strings, frame, ball shell, net cable, sole), plus the noise of felt, grit or
@@ -529,8 +530,10 @@ and played by `src/audio.js`. The only audio file is one bundled racket hit.
 - **Feet**: `animator.touchdowns` reports each foot arriving on the court, so steps follow
   the run cycle, and jumps (split step, serve, smash) get a **landing** scaled by the fall.
   Braking or turning hard squeaks on a hard court.
-- **Place**: hits, bounces and steps carry court `x, z`; the far side is softer, duller and
-  has more of the court's echo (`renderCourtEcho`).
+- **Place**: every sound of the court is heard as by somebody standing where the player stands
+  (`src/sound/space.js`): with headphones it comes from ahead, beside or behind, the four walls
+  answer from where they are, and the far side is softer, duller and has more echo. Reasons and
+  numbers: `design_docs/binaural-sound.md`.
 - **Crowd**: murmur, applause made of single claps, and groan / ooh / cheer from many voices.
 - **Matchday**: the server's ball on the court before the toss, a body landing after a dive, and spectators clapping in
   time before the first break point of a game and the first match point.
