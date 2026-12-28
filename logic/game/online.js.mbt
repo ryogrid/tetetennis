@@ -79,6 +79,9 @@ fn new_online(first : Bool, games : Int, foe_left : Bool) -> Online {
 }
 
 ///|
+let max_inbox : Int = 200 // messages while the match stands still; it takes a handful
+
+///|
 let max_lag : Double = 0.6 // a slower line than this is not made up for (s)
 
 ///|
@@ -381,7 +384,18 @@ pub fn online_message(kind : String, text : String, data : Array[Double]) -> Uni
       o.foe_again = true
       self.online_rematch(o)
     }
-    _ => o.inbox.push((kind, text, data))
+    _ => {
+      if self.state != Match || o.inbox.length() >= max_inbox {
+        return
+      }
+      // of two places in a row only the later one counts
+      if kind == "place" &&
+        o.inbox.length() > 0 &&
+        o.inbox[o.inbox.length() - 1].0 == "place" {
+        o.inbox.pop() |> ignore
+      }
+      o.inbox.push((kind, text, data))
+    }
   }
 }
 
@@ -619,7 +633,8 @@ pub fn online_hold(down : Bool) -> Unit {
 }
 
 ///|
-/// The other side is gone for good. The screen after a match stays, without a rematch.
+/// The other side is gone for good. A match that has a winner goes on to its statistics,
+/// without a rematch; any other ends here.
 pub fn online_over() -> Unit {
   let self = g()
   if self.online is None {
@@ -630,15 +645,18 @@ pub fn online_over() -> Unit {
   @ffi.host_online_note(self.host, "")
   if self.state == Match {
     @ffi.host_hide_pause(self.host)
-    self.teardown_match()
-    self.state = Lobby // the host says why
+    if !online_was_played() {
+      self.teardown_match()
+      self.state = Lobby // the host says why
+    }
   }
 }
 
 ///|
-/// The match is over and its statistics are on the screen.
-pub fn online_shows_results() -> Bool {
-  g().state == Results
+/// The match was played to its end; its statistics are on the screen, or about to be.
+pub fn online_was_played() -> Bool {
+  let self = g()
+  self.state == Results || (self.ms is Some(ms) && !(ms.m.winner is None))
 }
 
 ///|
@@ -668,7 +686,9 @@ fn Game::want_rematch(self : Game) -> Unit {
 fn Game::online_rematch(self : Game, o : Online) -> Unit {
   if o.again && o.foe_again && self.state == Results {
     @ffi.host_online_note(self.host, "")
-    self.online = Some(new_online(!o.first, o.games, o.foe_left))
+    let next = new_online(!o.first, o.games, o.foe_left)
+    next.held = o.held
+    self.online = Some(next)
     self.start_match()
   }
 }

@@ -9,6 +9,7 @@ const PULSE = 25; // ms
 const PATIENCE = 8000; // ms to wait for a direct connection before the match starts anyway
 const GONE = 180000; // ms of silence after which the other side has left
 const FRAME = 0.02; // s that a message waits for the next picture, both ways together
+const ANSWER = 15000; // ms to wait for the matchmaking service
 const CODE_WAIT = 30 * 60000; // ms that a code is good for (convex/rooms.js)
 
 const REASONS = {
@@ -23,8 +24,16 @@ const REASONS = {
   service: 'The matchmaking service cannot be reached. Check your connection.',
 };
 
-/** getLogic() -> the logic layer; makeRelay() -> Promise of a relay (see relay.js). */
-export function createOnline({ getLogic, makeRelay, onNote }) {
+/** The client of the service tries for ever by itself, so somebody has to lose patience. */
+const inTime = (promise) => Promise.race([
+  promise, new Promise((_, no) => { setTimeout(() => no(new Error('no answer')), ANSWER); }),
+]);
+
+/**
+ * getLogic() -> the logic layer; makeRelay() -> Promise of a relay (see relay.js).
+ * onNote(text) shows a line; onCut() is called when a match ends before its time.
+ */
+export function createOnline({ getLogic, makeRelay, onNote, onCut }) {
   let session = null;
   let wish = { games: 6, left: false };
   const panel = createOnlinePanel({
@@ -38,28 +47,33 @@ export function createOnline({ getLogic, makeRelay, onNote }) {
     const s = session;
     if (!s) return;
     session = null;
-    clearInterval(s.timer);
     clearTimeout(s.expiry);
     if (tell && s.link) s.link.send('bye');
-    // a moment for the last message to get out
-    setTimeout(() => {
+    // a moment for the last message to get out, more than once if need be
+    setTimeout(async () => {
+      clearInterval(s.timer);
       if (s.unwatch) s.unwatch();
       if (s.peer) s.peer.close();
       if (!s.relay) return;
-      const over = () => s.relay.close();
-      if (s.room) s.relay.leave(s.room, s.key).then(over, over);
-      else over();
+      try {
+        // the room may only just be on its way
+        const room = s.room || (await inTime(s.asked)).room;
+        if (room) await inTime(s.relay.leave(room, s.key));
+      } catch { /* it is cleared away in time */ }
+      s.relay.close();
     }, tell ? 400 : 0);
   }
 
   /** The other side is gone, or it cannot go on. */
   function end(reason) {
     if (!session) return;
+    // a match that was won stays, with its statistics: only the rematch is gone
     const { playing } = session;
+    const stays = playing && getLogic().onlineWasPlayed();
     stop(reason !== 'left' && reason !== 'service');
+    if (playing && !stays) onCut();
     if (playing) getLogic().onlineOver();
-    // the screen after a match stays: only its rematch is gone
-    if (playing && getLogic().onlineShowsResults()) onNote(REASONS[reason]);
+    if (stays) onNote(REASONS[reason]);
     else panel.message(REASONS[reason]);
   }
 
@@ -70,12 +84,12 @@ export function createOnline({ getLogic, makeRelay, onNote }) {
     if (code) panel.busy('Looking for the match...');
     else panel.busy('Making a code...');
     try {
-      s.relay = await makeRelay();
-      const answer = code ? await s.relay.join(code, s.key) : await s.relay.open(s.key);
-      if (session !== s) { // given up meanwhile
-        if (answer.room) s.relay.leave(answer.room, s.key);
-        return;
-      }
+      const relay = await makeRelay();
+      if (session !== s) { relay.close(); return; } // given up meanwhile
+      s.relay = relay;
+      s.asked = code ? relay.join(code, s.key) : relay.open(s.key);
+      const answer = await inTime(s.asked);
+      if (session !== s) return;
       if (answer.error) {
         stop(false);
         if (code && answer.error !== 'busy') panel.join(REASONS[answer.error] || REASONS.service, code);
@@ -96,6 +110,7 @@ export function createOnline({ getLogic, makeRelay, onNote }) {
       if (session !== s) return;
       if (!view) {
         // the room is cleared away in the end; a match that runs directly goes on
+        s.gone = true;
         if (!(s.link && s.link.isDirect())) end(s.met ? 'left' : 'expired');
         return;
       }
@@ -126,6 +141,8 @@ export function createOnline({ getLogic, makeRelay, onNote }) {
 
   function pulse(s) {
     s.link.pulse();
+    if (session !== s) return; // only the goodbye is still to be sent
+    if (s.gone && !s.link.isDirect()) { end('left'); return; }
     s.peer.check(s.link.isDirect());
     if (s.playing) {
       const down = s.link.isDown();

@@ -79,7 +79,8 @@ latest place of the player. So a lost packet, a changed order or a change from t
 - Codes have 6 characters out of 31 (no `0 O 1 I L`), 887 million in all. One is good for 30 minutes or until somebody has used it.
 - Each side makes a random key and shows it with every call. Without it a room cannot be read, written or closed. The key never leaves
   the room.
-- At most 60 rooms a minute are opened, by everybody together. That keeps a joker from using up the quota, at the price that the joker can keep others out for a minute.
+- At most 60 rooms a minute are opened, by everybody together, so the tables stay small. It is no protection of the quota: a refused call counts too, and
+  anybody who knows the address of the deployment can make calls. On the free plan the worst outcome is that online matches stop until the next month.
 - A room is cleared when a player leaves, and otherwise after 30 minutes (unused) or about six hours.
 - There are no accounts and no names, and nothing of a match is kept.
 
@@ -110,7 +111,8 @@ secret. The address is public, like the site.
 
 `npm run online:check` plays whole matches between two copies of the logic layer over a simulated network and compares every point, the statistics and
 the result of the two sides: near (round trip 25 ms), far (170 ms, 3 % loss), bad (300 ms, 10 % loss), Convex only, the direct way lost during a rally, all
-lines down for 15 s, pauses on both sides, a computer with 24 pictures a second, and a rematch.
+lines down for 15 s, pauses on both sides, a computer with 24 pictures a second, a rematch, and
+a player who leaves the moment the match is won.
 
 Results (24 matches): no difference between the two sides. The place of the ball when the answer comes, against where the hitter's screen
 showed it: 0.2 to 0.4 m apart in the middle case. The picture goes over to the new path within a tenth of a second.

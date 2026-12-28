@@ -126,6 +126,7 @@ async function makeSide(i, seed, net, sendDirect, sendRelay, clock) {
 }
 
 const STEP = 1 / 240;
+const quiet = { pulse() {}, receive() {}, send() {}, place() {}, isDown: () => false, rtt: () => 0 };
 
 async function playMatch(name, net, seed) {
   const rnd = makeRandom(seed + 500);
@@ -171,6 +172,7 @@ async function playMatch(name, net, seed) {
   const acc = [0, 0];
   let nextPulse = 0;
   let ended = 0;
+  let quit = false;
   const again = [false, false];
   while (now < LIMIT) {
     now += STEP;
@@ -215,6 +217,11 @@ async function playMatch(name, net, seed) {
       // the first one of each network goes on with a rematch, wanted by one side a little later
       if (seed !== 1) break;
       ended = ended || now;
+    }
+    if (seed === 2 && !quit && sides.some((s) => s.results)) {
+      // one side leaves at the sight of the result, before the other one has seen it
+      quit = true;
+      for (const s of sides) if (!s.results) { s.logic.onlineOver(); s.link = quiet; }
     }
     if (ended) {
       if (now > ended + 25) break;

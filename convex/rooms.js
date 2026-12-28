@@ -51,10 +51,12 @@ export const open = mutationGeneric({
   args: { key: v.string() },
   handler: async (ctx, { key }) => {
     if (!goodKey(key)) return { error: 'key' };
-    const recent = await ctx.db.query('rooms')
-      .withIndex('by_creation_time', (q) => q.gt('_creationTime', Date.now() - MINUTE))
-      .take(BUSY);
-    if (recent.length >= BUSY) return { error: 'busy' };
+    const minute = Math.floor(Date.now() / MINUTE);
+    const count = await ctx.db.query('counts').first();
+    const opened = count && count.minute === minute ? count.opened : 0;
+    if (opened >= BUSY) return { error: 'busy' };
+    if (count) await ctx.db.patch(count._id, { minute, opened: opened + 1 });
+    else await ctx.db.insert('counts', { minute, opened: 1 });
     let code = newCode();
     while (await byCode(ctx, code)) code = newCode();
     const room = await ctx.db.insert('rooms', { code, hostKey: key });

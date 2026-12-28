@@ -45,13 +45,11 @@ export function createOnlinePanel({ onCreate, onJoin, onBack }) {
     if (first) first.focus();
   }
 
-  // the keys typed here are not for the game
-  for (const type of ['keydown', 'keyup']) {
-    root.addEventListener(type, (e) => {
-      e.stopPropagation();
-      if (type === 'keydown' && e.code === 'Escape') back();
-    });
-  }
+  // the keys pressed here are not for the game (it has to hear of those let go)
+  root.addEventListener('keydown', (e) => {
+    e.stopPropagation();
+    if (e.code === 'Escape') back();
+  });
 
   function hide() {
     root.style.display = 'none';
@@ -76,7 +74,11 @@ export function createOnlinePanel({ onCreate, onJoin, onBack }) {
       if (typed.length === CODE_LENGTH) onJoin(typed);
       else { note.textContent = `A code has ${CODE_LENGTH} letters and digits.`; input.focus(); }
     };
-    input.addEventListener('keydown', (e) => { if (e.key === 'Enter') go(); });
+    input.addEventListener('keydown', (e) => {
+      if (e.key !== 'Enter') return;
+      e.preventDefault(); // or it presses the button of the next screen, too
+      go();
+    });
     show('JOIN A MATCH', para('Enter the code that your opponent has given you.'), input, note,
       button('Join', go, true), button('Back', choose));
   }

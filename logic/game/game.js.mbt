@@ -2856,7 +2856,7 @@ fn Game::point_over_step(self : Game, ms : MatchState, dt : Double) -> Unit {
         } else {
           "\{ms.m.games_c}-\{ms.m.games_p}"
         }
-        let diff_name = if self.online is Some(_) {
+        let diff_name = if self.is_online {
           "Online"
         } else {
           @ai.difficulties[self.sel_difficulty].name

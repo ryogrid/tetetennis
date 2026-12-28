@@ -8,6 +8,8 @@ export default defineSchema({
     hostKey: v.string(), // who knows the key is that player
     guestKey: v.optional(v.string()),
   }).index('by_code', ['code']),
+  // how many rooms were opened in this minute (one row)
+  counts: defineTable({ minute: v.number(), opened: v.number() }),
   // what the one side has to say to the other right now
   boxes: defineTable({
     room: v.id('rooms'),

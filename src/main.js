@@ -235,6 +235,7 @@ const online = CONVEX_URL ? createOnline({
   getLogic: () => logic,
   makeRelay: () => import('./net/relay.js').then((m) => m.createRelay(CONVEX_URL)),
   onNote: (text) => ui.onlineNote(text),
+  onCut: () => { if (replayState) endReplay(); },
 }) : null;
 
 let diveCueWas = 0;
@@ -292,6 +293,8 @@ const host = {
   },
   // reset replay/highlight state when a fresh match starts
   onMatchStart() {
+    // the other one came, or wanted a rematch, while this page was not to be seen
+    if (online && online.isOn() && document.hidden) Promise.resolve().then(pauseUnseen);
     highlights = [];
     replay.clear();
     if (mediaRecorder && mediaRecorder.state !== 'inactive') mediaRecorder.stop();
@@ -386,6 +389,13 @@ const gamepad = createGamepad({
   },
 });
 for (const e of ['keydown', 'pointerdown']) window.addEventListener(e, () => ui.setPad(false));
+/** Pause now and tell the other side: no more pictures come while the page is hidden. */
+function pauseUnseen() {
+  if (replayState) endReplay();
+  pressEscape();
+  logic.handleInput();
+  input.endFrame();
+}
 function pressEscape() {
   input.setVirtualKey('Escape', true);
   input.setVirtualKey('Escape', false);
@@ -639,11 +649,8 @@ requestAnimationFrame(frame);
 document.addEventListener('visibilitychange', () => {
   const away = document.hidden;
   if (away && render.isActive() && !ui.isPaused()) {
-    pressEscape();
-    if (online && online.isOn()) { // no more pictures come: tell the other side now
-      logic.handleInput();
-      input.endFrame();
-    }
+    if (online && online.isOn()) pauseUnseen();
+    else pressEscape();
   }
   audio.setAwake(!away);
 });

@@ -12,8 +12,10 @@
 const RESEND = 50; // ms until an unconfirmed message goes out again on the direct way
 const ALIVE = { direct: 500, relay: 5000 }; // ms between signs of life
 const DIRECT_LOST = 2500; // ms of silence after which the direct way is given up
+const TURNING = 1500; // ms between signs of life on the relay when it has just taken over
 const RELAY_GAP = 250; // ms between packets on the relay when nothing is urgent
 const DOWN = { direct: 3500, relay: 12000 }; // ms of silence that stop the match
+const MAX_PACKET = 60000; // characters
 const MAX_WAITING = 300; // messages; far more than a match ever leaves unconfirmed
 
 /**
@@ -35,6 +37,7 @@ export function createLink({ now, direct, relay, onMessage }) {
   const at = { sentDirect: -1e9, sentRelay: -1e9, heard: born, heardDirect: -1e9 };
 
   const isDirect = () => now() - at.heardDirect < DIRECT_LOST;
+  const wasDirect = () => now() - at.heardDirect < DOWN.relay;
 
   function packet() {
     const t = now();
@@ -76,6 +79,7 @@ export function createLink({ now, direct, relay, onMessage }) {
     },
     /** A packet came in. */
     receive(text, way) {
+      if (text.length > MAX_PACKET) return;
       let p;
       try { p = JSON.parse(text); } catch { return; }
       if (!p || !Array.isArray(p.m) || !Number.isFinite(p.t)) return;
@@ -120,12 +124,13 @@ export function createLink({ now, direct, relay, onMessage }) {
       }
       // somebody has to speak first on a direct way that has just opened
       if (t - at.sentDirect >= ALIVE.direct) { if (direct(packet())) at.sentDirect = t; }
-      if (place || owes ? t - at.sentRelay >= RELAY_GAP : t - at.sentRelay >= ALIVE.relay) flush(true);
+      if (place || owes ? t - at.sentRelay >= RELAY_GAP
+        : t - at.sentRelay >= (wasDirect() ? TURNING : ALIVE.relay)) flush(true);
     },
     rtt: () => rtt,
     isDirect,
     silence: () => now() - at.heard,
-    isDown: () => now() - at.heard > (now() - at.heardDirect < DOWN.relay ? DOWN.direct : DOWN.relay),
+    isDown: () => now() - at.heard > (wasDirect() ? DOWN.direct : DOWN.relay),
     isFull: () => waiting.length > MAX_WAITING,
   };
 }

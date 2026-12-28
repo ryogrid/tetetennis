@@ -28,7 +28,7 @@ options(
         "online_hold:onlineHold",
         "online_over:onlineOver",
         "online_cancel:onlineCancel",
-        "online_shows_results:onlineShowsResults",
+        "online_was_played:onlineWasPlayed",
         "set_cpu_mode:setCpuMode",
         "set_match_policy:setMatchPolicy",
         "get_match_stats:getMatchStats",
