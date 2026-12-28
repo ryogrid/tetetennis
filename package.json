@@ -17,7 +17,8 @@
     "motion:check": "node scripts/motion-check.mjs",
     "sound:check": "node scripts/sound-check.mjs",
     "presentation:check": "node scripts/presentation-check.mjs",
-    "online:check": "node scripts/online-check.mjs"
+    "online:check": "node scripts/online-check.mjs",
+    "visit:check": "node scripts/first-visit-check.mjs"
   },
   "dependencies": {
     "convex": "^1.52.0",

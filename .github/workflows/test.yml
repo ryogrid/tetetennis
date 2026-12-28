@@ -31,3 +31,5 @@ jobs:
       - run: npm run build
       # Two copies of the compiled logic play each other over a simulated network.
       - run: npm run online:check -- 1
+      # The built game in Chrome (part of the runner), as somebody who was never there.
+      - run: npm run visit:check
