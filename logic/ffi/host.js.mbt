@@ -1,8 +1,9 @@
 // FFI bindings to the JS render/sound/input host. JS backend only (.js.mbt).
 // The Host is an opaque JS object { render, audio, ui, camera, input } built by
 // the bootstrap and handed to the logic layer at init; MoonBit only ever passes
-// it back to these externs. Doubles/Ints/Strings/Bool/Array[Double] marshal
-// zero-cost.
+// it back to these externs. Doubles/Ints/Strings/Bool/FixedArray[Double] marshal
+// zero-cost. An Array does not: with newer compilers it is an object of their own, no
+// JavaScript array.
 
 ///|
 #external
@@ -500,7 +501,7 @@ pub extern "js" fn host_online_send(
   h : Host,
   kind : String,
   text : String,
-  data : Array[Double],
+  data : FixedArray[Double],
 ) -> Unit =
   "(h,k,t,d)=>h.online.send(k,t,d)"
 

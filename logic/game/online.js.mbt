@@ -169,7 +169,7 @@ fn Game::decide(self : Game, ms : MatchState, c : Call) -> Unit {
 ///|
 fn Game::tell(self : Game, kind : String, text : String, data : Array[Double]) -> Unit {
   if self.online is Some(_) {
-    @ffi.host_online_send(self.host, kind, text, data)
+    @ffi.host_online_send(self.host, kind, text, FixedArray::from_array(data))
   }
 }
 
@@ -367,8 +367,9 @@ fn message_size(kind : String) -> Int {
 
 ///|
 /// A message of the other computer.
-pub fn online_message(kind : String, text : String, data : Array[Double]) -> Unit {
+pub fn online_message(kind : String, text : String, numbers : FixedArray[Double]) -> Unit {
   let self = g()
+  let data = Array::from_fixed_array(numbers)
   let o = match self.online {
     Some(o) => o
     None => return

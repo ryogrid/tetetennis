@@ -51,6 +51,15 @@ export function createOnlinePanel({ onCreate, onJoin, onBack }) {
     if (e.code === 'Escape') back();
   });
 
+  // A tap that opened this screen ends with a click on whatever now lies under the
+  // finger: only a press that began here counts. (Keys make clicks with detail 0.)
+  let pressed = false;
+  root.addEventListener('pointerdown', () => { pressed = true; }, true);
+  root.addEventListener('click', (e) => {
+    if (e.detail > 0 && !pressed) { e.stopPropagation(); e.preventDefault(); }
+    pressed = false;
+  }, true);
+
   function hide() {
     root.style.display = 'none';
     root.replaceChildren();

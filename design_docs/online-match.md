@@ -120,4 +120,7 @@ showed it: 0.2 to 0.4 m apart in the middle case. The picture goes over to the n
 Also done: `convex/rooms.js` against `convex-test`, and two Chromium windows on one machine, which met by a code and played over a real data channel. CPU matches are the same as before to
 the last digit.
 
+The check also runs in CI, on what the current compiler makes: an `Array` that crossed to JavaScript as an object of the compiler's own once cost
+every message its place on the line, and only there. Lists cross as `FixedArray`.
+
 Not done: a match over a real Convex deployment, and one between two different networks.

@@ -143,6 +143,8 @@ export function createOnline({ getLogic, makeRelay, onNote, onCut }) {
     s.link.pulse();
     if (session !== s) return; // only the goodbye is still to be sent
     if (s.gone && !s.link.isDirect()) { end('left'); return; }
+    const way = s.link.isDirect() ? 'direct connection (WebRTC)' : 'by way of Convex';
+    if (way !== s.way) { s.way = way; console.info('online match:', way); }
     s.peer.check(s.link.isDirect());
     if (s.playing) {
       const down = s.link.isDown();
