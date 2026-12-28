@@ -48,11 +48,12 @@ async function makeSide(i, seed, net, sendDirect, sendRelay, clock) {
   const logic = await freshLogic();
   const rnd = makeRandom(seed * 2 + i);
   const s = {
-    logic, now: 0, results: null, score: '', broken: false, notes: [], jumps: [], gaps: [], rate: [],
+    logic, now: 0, results: null, score: '', broken: false, notes: [], jumps: [], gaps: [], trails: 0,
     ball: null, me: [0, 12], foe: [0, -12], key: '', held: '', until: 0, mx: 0, mz: 0, stamp: 0, press: new Set(),
   };
   const say = {
     setBall: (on, x, y, z) => { s.was = s.ball; s.ball = on ? [x, y, z] : null; },
+    showTrail: (list) => { if (Array.isArray(list) && list.length) s.trails++; },
     setPlayer: (side, x, z) => { if (side === 0) s.me = [x, z]; else s.foe = [x, z]; },
   };
   const host = makeHost({});
@@ -241,6 +242,7 @@ async function playMatch(name, net, seed) {
     }
   }
   if (!a.results || !b.results) problems.push(`not finished after ${now.toFixed(0)} s (${a.score} | ${b.score})`);
+  if (!a.trails || !b.trails) problems.push('no path of the ball was shown');
   if (a.broken || b.broken) problems.push('the sides did not agree on the score');
   if (a.results && b.results) {
     if (a.results.won === b.results.won || a.results.games !== b.results.games) {
