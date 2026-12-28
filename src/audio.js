@@ -30,6 +30,7 @@ const EAR_Z = 13; // the camera sits behind the player's baseline
 // would clip are rounded off by a fixed curve, straight up to KNEE. (A compressor
 // would press down the best shots, pump the crowd and add delay.)
 const REST = 0.8;
+const REPLAY = 0.55; // sounds of the ball in a replay
 const HIT = 1.25;
 const KNEE = 0.8;
 const WALL = 3.2; // wall sounds are stored at a low level (equal energy)
@@ -227,6 +228,12 @@ export function createAudio() {
       out.pan.value = pan;
       g.connect(out);
     }
+    if (quiet) { // a replay is heard from further away
+      const back = ctx.createGain();
+      back.gain.value = REPLAY;
+      out.connect(back);
+      out = back;
+    }
     out.connect(to);
     if (wet > 0) { // the echo does not fade with distance as the sound itself does
       const send = ctx.createGain();
@@ -291,6 +298,7 @@ export function createAudio() {
 
   let tensionLevel = 0; // 0..1 match tension (immersion 06 §6.0)
   let crowdLevel = 0.5; // the setting: 0 off, 0.5 normal, 1 loud; covers the whole crowd
+  let quiet = false; // the sounds being played belong to a replay
   let hushed = false; // a point is being played
   let strokes = 0; // in the current rally
   let wallAt = -1; // when a ball last hit a wall
@@ -331,6 +339,15 @@ export function createAudio() {
 
   // Let a ball that just hit the wall be heard before anybody reacts to it.
   const afterWall = () => (ctx.currentTime - wallAt < 0.1 ? 0.3 : 0);
+
+  /** Once more what `name` (one of the sounds of the ball) sounded like, softer. */
+  function replaySound(name, args) {
+    const was = [quiet, gruntsEnabled, strokes];
+    quiet = true;
+    gruntsEnabled = false;
+    ({ sfxHit, sfxBounce, sfxNet, sfxWall })[name](...args);
+    [quiet, gruntsEnabled, strokes] = was;
+  }
 
   /** A crowd recording, everywhere around the court; silent until rendered. */
   function playCrowd(name, gain, delay = 0) {
@@ -564,6 +581,6 @@ export function createAudio() {
     sfxToss, sfxMenu, sfxConfirm, sfxReachAlert, sfxPerfect,
     ambient, setCrowdLevel, crowdHush, crowdGasp, setAwake, sfxWall, sfxFootstep, sfxLanding, sfxSlide,
     sfxGrunt, setGrunts, setFootsteps, setTension, getTension,
-    sfxCrowdReact,
+    sfxCrowdReact, replaySound,
   };
 }

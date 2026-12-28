@@ -9,10 +9,12 @@ import * as logic from '../_build/js/release/build/logic/game/game.js';
 import { buildLights } from './court.js';
 import { createCameraRig } from './camera.js';
 import { createInput } from './input.js';
+import { createGamepad } from './gamepad.js';
 import { createAudio } from './audio.js';
 import { createUI } from './ui.js';
 import { createRenderHost } from './render-host.js';
 import { createMinimap } from './minimap.js';
+import { BONES } from './entities/player/body-model.js';
 import { createReplayBuffer } from './replay-buffer.js';
 import { createQuality } from './quality.js';
 import { registerPWA } from './pwa.js';
@@ -23,6 +25,8 @@ const ASSIST_KEY = 'assistLevel';
 const ASSIST_LEVELS = ['off', 'on'];
 const HAND_KEY = 'playingHand';
 const HANDS = ['right', 'left'];
+const VIEW_KEY = 'cameraView';
+const VIEWS = { court: 'COURT VIEW', high: 'HIGH VIEW', eye: 'EYE LEVEL' };
 
 registerPWA();
 
@@ -41,8 +45,7 @@ const prefersReduced = window.matchMedia
   && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 const IMM_DEFAULTS = {
   lightMood: 'day', crowd: 1, grunts: true, footsteps: true, haptics: true, replays: true,
-  reducedMotion: false, captions: false, broadcast: false, postfx: false,
-  detail: 'auto',
+  closeUps: true, reducedMotion: false, captions: false, postfx: false, detail: 'auto',
 };
 function loadImmSettings() {
   // reduced-motion defaults to the OS preference unless the user has chosen
@@ -57,7 +60,7 @@ const scene = new THREE.Scene();
 const lights = buildLights(scene, immSettings.lightMood); // { setMood }
 
 const camera = new THREE.PerspectiveCamera(
-  70, window.innerWidth / window.innerHeight, 0.1, 200,
+  70, window.innerWidth / window.innerHeight, 0.1, 400,
 );
 camera.position.set(0, 1.62, 12.5);
 camera.lookAt(0, 0.9, -6);
@@ -94,6 +97,7 @@ const audio = createAudio();
 const input = createInput(audio.initAudio);
 
 let replaysEnabled = true; // instant replays on notable points (immersion 04 §4.1)
+let closeUpsEnabled = true; // a look at the winner after some points
 let reducedMotion = false; // accessibility: suppress cinematics (immersion 07 §7.4)
 let captionsEnabled = false; // captions for audio-only events
 
@@ -109,14 +113,18 @@ function applyImmSetting(key, val) {
     case 'grunts': audio.setGrunts(val); break;
     case 'footsteps': audio.setFootsteps(val); break;
     case 'haptics': input.setHaptics(val); break;
-    case 'replays': replaysEnabled = val; break;
+    case 'replays':
+      replaysEnabled = val;
+      replay.clear(); // no gap in the middle of a clip
+      break;
     case 'reducedMotion':
       reducedMotion = val;
       ui.setReducedMotion(val);
       render.setReducedMotion(val);
+      cameraRig.setReducedMotion(val);
       break;
     case 'captions': captionsEnabled = val; break;
-    case 'broadcast': cameraRig.setBroadcast(val); break;
+    case 'closeUps': closeUpsEnabled = val; break;
     case 'detail': quality.setMode(val); break;
     case 'postfx': postfxEnabled = val; if (val) ensureComposer(); break;
   }
@@ -139,18 +147,16 @@ const cameraRig = createCameraRig(camera, render);
 const minimap = createMinimap();
 
 // --- instant replay (immersion 04 §4.1) + highlight reel (06 §6.8) ---
-const replay = createReplayBuffer();
-const highlights = []; // captured clips ranked by drama, for the end-of-match reel
-let replayState = null;   // {clips,ci,t,wall,speed} while playing back
+const replay = createReplayBuffer(BONES.length);
+let highlights = []; // the REEL_CLIPS most dramatic clips so far, for the end-of-match reel
+let replayState = null;   // {clips,ci,t,wall,speed,heard,...} while playing back
 let pendingReplay = 0; // s until the point that just ended may be replayed; 0 = none
 const REPLAY_DELAY = 0.8; // first let the ball reach the wall and the crowd react
-const _rTarget = new THREE.Vector3();
-const _rCam = new THREE.Vector3();
 const replayBadge = document.createElement('div');
 replayBadge.textContent = '● REPLAY';
-replayBadge.style.cssText = 'position:fixed;top:14px;left:50%;transform:translateX(-50%);'
-  + 'z-index:55;display:none;color:#ff5a5a;font:700 16px sans-serif;letter-spacing:2px;'
-  + 'text-shadow:0 1px 4px #000';
+replayBadge.style.cssText = 'position:fixed;top:14px;left:50%;transform:translateX(-50%);white-space:nowrap;'
+  + 'z-index:55;display:none;color:#ff6b6b;font:700 16px sans-serif;letter-spacing:2px;'
+  + 'padding:5px 12px;border-radius:8px;background:rgba(10,10,18,.7)';
 document.body.appendChild(replayBadge);
 
 // --- replay export / share (immersion 07 §7.3) ---
@@ -164,13 +170,13 @@ let recordedChunks = [];
 const clipBtn = document.createElement('button');
 clipBtn.textContent = '⤓ CLIP';
 clipBtn.title = 'Save a highlight clip';
-clipBtn.style.cssText = 'position:fixed;top:10px;right:56px;z-index:60;height:38px;'
+clipBtn.style.cssText = 'position:fixed;top:calc(10px + env(safe-area-inset-top, 0px));right:calc(56px + env(safe-area-inset-right, 0px));z-index:60;height:38px;'
   + 'padding:0 10px;border-radius:8px;background:rgba(18,18,26,.72);color:#cfe;'
   + 'border:1px solid rgba(255,255,255,.22);font:700 12px sans-serif;cursor:pointer';
 clipBtn.onclick = () => exportReplay();
 document.body.appendChild(clipBtn);
 const clipMsg = document.createElement('div');
-clipMsg.style.cssText = 'position:fixed;top:54px;right:10px;z-index:60;display:none;'
+clipMsg.style.cssText = 'position:fixed;top:calc(54px + env(safe-area-inset-top, 0px));right:calc(10px + env(safe-area-inset-right, 0px));z-index:60;display:none;'
   + 'padding:6px 10px;border-radius:6px;background:rgba(18,18,26,.85);color:#dde;'
   + 'font:12px sans-serif';
 document.body.appendChild(clipMsg);
@@ -185,9 +191,19 @@ function flashClipMsg(text) {
 // latest notable-point descriptor (consumed by replay / highlight features)
 let lastHighlight = null;
 
+// The sounds of the ball are noted down for the replay as they are played.
+const hear = (name, args) => { if (replaysEnabled) replay.heard(name, args); };
+const heardAudio = Object.create(audio);
+for (const name of ['sfxHit', 'sfxBounce', 'sfxNet']) {
+  heardAudio[name] = (...args) => { audio[name](...args); hear(name, args); };
+}
+
+// quiet stands = the ball is in play
+heardAudio.crowdHush = (on) => { audio.crowdHush(on); ui.setInPlay(on); };
+
 const host = {
   render,
-  audio,
+  audio: heardAudio,
   ui,
   camera: cameraRig,
   input,
@@ -213,10 +229,24 @@ const host = {
       if (HANDS.includes(hand)) localStorage.setItem(HAND_KEY, hand);
     } catch { /* localStorage unavailable */ }
   },
+  loadView() {
+    try { return localStorage.getItem(VIEW_KEY) || ''; } catch { return ''; }
+  },
+  viewChanged(view) {
+    try { localStorage.setItem(VIEW_KEY, view); } catch { /* localStorage unavailable */ }
+    ui.toast(VIEWS[view], 900);
+  },
+  // Will the pause after this point show its winner? Not if its replay does.
+  closeUp(side) {
+    if (!closeUpsEnabled || reducedMotion || willReplay()) return false;
+    cameraRig.setCloseUp(side);
+    return true;
+  },
   // reset replay/highlight state when a fresh match starts
   onMatchStart() {
-    highlights.length = 0;
+    highlights = [];
     replay.clear();
+    if (mediaRecorder && mediaRecorder.state !== 'inactive') mediaRecorder.stop();
     replayState = null;
     replayBadge.style.display = 'none';
   },
@@ -225,10 +255,13 @@ const host = {
     // the next point is being set up: too late for the replay of the last one
     if (pendingReplay > 0) { pendingReplay = 0; keepHighlight(); }
     ui.pointSituation(kind);
+    ui.setInPlay(false);
+    render.settle();
+    cameraRig.cut();
   },
   onTension(v) {
     audio.setTension(v);
-    if (cameraRig.setTension) cameraRig.setTension(v);
+    cameraRig.setTension(v);
   },
   onCrowdReact(kind) {
     render.crowdReact(kind);
@@ -245,6 +278,7 @@ const host = {
   onWallHit(speed, x, y, z) {
     if (speed < 1) return;
     audio.sfxWall(speed, x, z);
+    hear('sfxWall', [speed, x, z]);
     render.wallFx(x, y, z, speed);
     if (captionsEnabled && Math.abs(z) > 18) ui.caption('(ball hits the back wall)');
   },
@@ -272,49 +306,82 @@ window.__host = host; // for debugging / e2e checks
 window.__cam = camera;
 window.__lights = lights; // lighting-mood controller (settings UI hooks this)
 
+const gamepad = createGamepad({
+  input,
+  screen: () => ui.screen(),
+  onUse: () => ui.setPad(true),
+  onQuit: () => ui.pressQuit(),
+  onIntro: () => ui.closeIntro(),
+  onLost: () => { // like the app going to the background: wait for the player
+    const played = ui.setPad(false); // not one lying about, asleep
+    if (played && render.isActive() && !ui.isPaused()) pressEscape();
+  },
+});
+for (const e of ['keydown', 'pointerdown']) window.addEventListener(e, () => ui.setPad(false));
+function pressEscape() {
+  input.setVirtualKey('Escape', true);
+  input.setVirtualKey('Escape', false);
+}
+
+let cinematic = false; // the picture is on the winner of a point
 let last = performance.now();
 let acc = 0;
+
+const willReplay = () => replaysEnabled && !reducedMotion && !!lastHighlight
+  && isNotable(lastHighlight) && replay.frames() >= 60;
 
 // Keep a clip of a notable point for the end-of-match reel.
 function keepHighlight() {
   if (!replaysEnabled || !lastHighlight || !isNotable(lastHighlight) || replay.frames() < 60) return;
   const h = lastHighlight;
   const rank = (h.isMatch ? 100 : h.isSet ? 80 : h.isBreak ? 50 : 0) + h.rallyLen;
-  highlights.push({ clip: replay.snapshot(CLIP_FRAMES), rank });
-  if (highlights.length > 16) highlights.shift();
+  highlights.push({ clip: replay.snapshot(CLIP_FRAMES), rank, order: highlightNo++ });
+  highlights.sort((a, b) => b.rank - a.rank || b.order - a.order);
+  highlights.length = Math.min(highlights.length, REEL_CLIPS);
 }
+let highlightNo = 0;
+// the best moments in the order they were played
+const reel = () => highlights.slice().sort((a, b) => a.order - b.order).map((h) => h.clip);
 
 // Begin playback if the point that just ended was notable. On the match-winning
 // point this plays a multi-clip HIGHLIGHT REEL (top moments by drama); otherwise
 // a single slow-motion replay of the last couple of seconds. Hard caps below
 // guarantee it always ends and the sim resumes.
 function maybeStartReplay() {
-  if (!replaysEnabled || reducedMotion || !lastHighlight) return; // a11y: no auto cinematics
-  const h = lastHighlight;
-  if (!isNotable(h)) return;
-  if (replay.frames() < 60) return; // not enough footage yet
-  let clips;
-  let badge = '● REPLAY';
-  if (h.isMatch && highlights.length > 1) {
-    // end-of-match reel: top moments by rank, oldest→newest for a narrative
-    clips = highlights.slice().sort((a, b) => b.rank - a.rank).slice(0, REEL_CLIPS)
-      .map((x) => x.clip).reverse();
-    badge = '★ MATCH HIGHLIGHTS';
-  } else {
-    clips = [replay.snapshot(CLIP_FRAMES)];
-  }
-  if (!clips.length || !clips[0].length) return;
-  replayState = { clips, ci: 0, t: 0, wall: 0, speed: 0.5 };
-  render.setReplayMode(true);
-  render.setHumanTransparent(false);
-  replayBadge.textContent = `${badge} · tap or press a shot key to skip`;
-  replayBadge.style.display = 'block';
+  if (!willReplay()) return;
+  if (lastHighlight.isMatch && highlights.length > 1) startPlayback(reel(), '★ MATCH HIGHLIGHTS');
+  else startPlayback([replay.snapshot(CLIP_FRAMES)], '● REPLAY');
 }
 
+function startPlayback(clips, badge, onEnd = null) {
+  replayState = { clips, ci: -1, t: 0, wall: 0, speed: 0.5, heard: 0, look: null, onEnd };
+  render.setCinematic(true);
+  minimap.update(null, null, null, false);
+  const touch = document.body.classList.contains('touch-ui');
+  replayBadge.textContent = onEnd ? badge : `${badge} · ${touch ? 'tap' : 'tap or press a shot key'} to skip`;
+  replayBadge.style.top = `calc(${touch && window.innerHeight > window.innerWidth ? 116 : 14}px + env(safe-area-inset-top, 0px))`;
+  replayBadge.style.display = 'block';
+  nextClip();
+}
+
+/** Goes to the next clip; false after the last one. */
+function nextClip() {
+  const rs = replayState;
+  rs.ci++;
+  if (rs.ci >= rs.clips.length) return false;
+  rs.t = 0;
+  rs.heard = 0;
+  rs.look = null;
+  render.breakStreak();
+  return true;
+}
 function endReplay() {
   const cb = replayState && replayState.onEnd;
   replayState = null;
-  render.setReplayMode(false);
+  cinematic = false;
+  render.setCinematic(false);
+  render.breakStreak();
+  cameraRig.cut();
   replayBadge.style.display = 'none';
   input.dropShots(); // what was pressed to skip is not a stroke
   if (cb) cb();
@@ -330,13 +397,12 @@ function exportReplay() {
     flashClipMsg('Clip capture not supported here'); return;
   }
   if (replayState) return; // already playing something back
+  if (!render.isActive()) { flashClipMsg('Clips are saved during a match'); return; }
+  if (ui.isInPlay()) { flashClipMsg('Not while the ball is in play'); return; }
   let clips;
-  if (highlights.length) {
-    clips = highlights.slice().sort((a, b) => b.rank - a.rank).slice(0, REEL_CLIPS)
-      .map((x) => x.clip).reverse();
-  } else if (replay.frames() >= 60) {
-    clips = [replay.snapshot(CLIP_FRAMES)];
-  } else { flashClipMsg('No footage to save yet'); return; }
+  if (highlights.length) clips = reel();
+  else if (replay.frames() >= 60) clips = [replay.snapshot(CLIP_FRAMES)];
+  else { flashClipMsg('No footage to save yet'); return; }
   recordedChunks = [];
   let mime = 'video/webm;codecs=vp9';
   if (!MediaRecorder.isTypeSupported || !MediaRecorder.isTypeSupported(mime)) mime = 'video/webm';
@@ -347,14 +413,9 @@ function exportReplay() {
   mediaRecorder.ondataavailable = (e) => { if (e.data && e.data.size) recordedChunks.push(e.data); };
   mediaRecorder.onstop = finishClip;
   mediaRecorder.start();
-  replayState = {
-    clips, ci: 0, t: 0, wall: 0, speed: 0.5,
-    onEnd: () => { if (mediaRecorder && mediaRecorder.state !== 'inactive') mediaRecorder.stop(); },
-  };
-  render.setReplayMode(true);
-  render.setHumanTransparent(false);
-  replayBadge.textContent = '● REC';
-  replayBadge.style.display = 'block';
+  startPlayback(clips, '● REC', () => {
+    if (mediaRecorder && mediaRecorder.state !== 'inactive') mediaRecorder.stop();
+  });
 }
 
 function finishClip() {
@@ -375,8 +436,33 @@ function finishClip() {
   }
 }
 
-// Drive one playback frame from the current clip: push a recorded row into the
-// renderer and frame it with a cinematic side angle.
+// Playback is seen from the stand behind the player's end, off to the side, with
+// both players in the picture (the walls let a camera behind them see through; the
+// far end has its spectators there). It stands still and turns slowly: a ball
+// across the whole picture is quicker than any eye likes to follow.
+const REPLAY_AT = { x: 5, y: 4.2, z: 21 };
+const REPLAY_FOV = 36;
+const REPLAY_TURN = 0.5; // rad per s at most
+
+function aimReplay(rs, row, dt) {
+  // from the side the near player is not on, for a clear view of both
+  if (!rs.look) rs.look = { yaw: null, x: (row[7] > 0 ? -1 : 1) * REPLAY_AT.x };
+  camera.position.set(rs.look.x, REPLAY_AT.y, REPLAY_AT.z);
+  const to = (x, z) => Math.atan2(x - camera.position.x, camera.position.z - z);
+  const players = (to(row[7], row[8]) + to(row[9], row[10])) / 2;
+  const yaw = players + 0.15 * (to(row[1], Math.min(row[3], 14)) - players);
+  if (rs.look.yaw === null) rs.look.yaw = yaw;
+  const most = REPLAY_TURN * dt;
+  rs.look.yaw += THREE.MathUtils.clamp((yaw - rs.look.yaw) * Math.min(1, dt * 2), -most, most);
+  camera.lookAt(
+    camera.position.x + Math.sin(rs.look.yaw) * 20, 1.0, camera.position.z - Math.cos(rs.look.yaw) * 20,
+  );
+  const fov = Math.max(REPLAY_FOV, THREE.MathUtils.radToDeg(2 * Math.atan(0.42 / camera.aspect)));
+  if (camera.fov !== fov) { camera.fov = fov; camera.updateProjectionMatrix(); }
+}
+
+// Drive one playback frame from the current clip: put the recorded picture back
+// and let what was heard be heard again.
 function runReplayFrame(dt) {
   const rs = replayState;
   if (!rs.onEnd && (input.goOn() || tapped)) { endReplay(); return; } // a recording runs to its end
@@ -384,23 +470,17 @@ function runReplayFrame(dt) {
   tapped = false;
   rs.wall += dt;
   rs.t += dt * rs.speed;
-  let clip = rs.clips[rs.ci];
-  let fi = Math.floor(rs.t * 60);
-  if (fi >= clip.length) { // advance to the next clip in the reel
-    rs.ci++; rs.t = 0; fi = 0;
-    if (rs.ci >= rs.clips.length) { endReplay(); return; }
-    clip = rs.clips[rs.ci];
-  }
+  if (rs.t * 60 >= rs.clips[rs.ci].frames && !nextClip()) { endReplay(); return; }
   if (rs.wall > 24) { endReplay(); return; } // absolute safety cap
-  const r = clip[fi];
-  render.setBall(r.active, r.bx, r.by, r.bz, r.sx, r.sy, r.sz);
-  render.setPlayer(0, r.p0x, r.p0z, 0, 0);
-  render.setPlayer(1, r.p1x, r.p1z, 0, 0);
-  render.tick(dt);
-  _rTarget.set(r.bx, r.by, r.bz);
-  _rCam.set(13, 7, r.bz * 0.4); // elevated broadcast side angle
-  camera.position.lerp(_rCam, 0.12);
-  camera.lookAt(_rTarget);
+  const clip = rs.clips[rs.ci];
+  const at = rs.t * 60;
+  const row = clip.at(at);
+  render.playRow(row, dt * rs.speed);
+  while (rs.heard < clip.sounds.length && clip.sounds[rs.heard].at <= at) {
+    const { name, args } = clip.sounds[rs.heard++];
+    if (!rs.onEnd) audio.replaySound(name, args); // a saved clip has no sound anyway
+  }
+  aimReplay(rs, row, dt);
   render.fitBall(camera, window.innerHeight);
   renderScene();
 }
@@ -411,6 +491,7 @@ function frame(now) {
   if (render.isActive() && !replayState) quality.frame((now - last) / 1000);
   const dt = Math.min((now - last) / 1000, 0.1);
   last = now;
+  gamepad.poll(now);
 
   if (replayState) { runReplayFrame(dt); return; }
 
@@ -423,6 +504,7 @@ function frame(now) {
     logic.fixedUpdate(DT);
     acc -= DT;
   }
+  logic.setBlend(acc / DT);
   logic.frameUpdate(sdt);
   render.tick(sdt);
   input.endFrame();
@@ -441,9 +523,14 @@ function frame(now) {
     }
   }
   render.fitBall(camera, window.innerHeight);
-  // behind-player view → dim the human so the incoming ball stays visible
-  const behind = render.isActive() && cameraRig.getMode() !== 'overhead';
+  // at eye level the player is in the way: dimmed, so that the ball stays visible
+  const mode = cameraRig.getMode();
+  const behind = render.isActive() && (mode === 'serve' || mode === 'rally');
   render.setHumanTransparent(behind);
+  if ((mode === 'close') !== cinematic) {
+    cinematic = !cinematic;
+    render.setCinematic(cinematic);
+  }
   renderScene();
   minimap.update(
     render.getBall(),
@@ -457,9 +544,6 @@ requestAnimationFrame(frame);
 // Another app or tab in front: pause the match and be quiet until it is back.
 document.addEventListener('visibilitychange', () => {
   const away = document.hidden;
-  if (away && render.isActive() && !ui.isPaused()) {
-    input.setVirtualKey('Escape', true);
-    input.setVirtualKey('Escape', false);
-  }
+  if (away && render.isActive() && !ui.isPaused()) pressEscape();
   audio.setAwake(!away);
 });

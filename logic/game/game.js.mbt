@@ -67,6 +67,18 @@ let whiff_cd_dur : Double = 0.25 // cooldown after a release out of reach
 let stiff_dur : Double = 0.35 // post-impact stiffness duration
 
 ///|
+/// A look at the winner starts this long after the point and lasts until the pause ends.
+let close_up_from : Double = 0.7
+
+///|
+/// ... and cannot be skipped for this long, or it would only be a flash.
+let close_up_least : Double = 0.5
+
+///|
+/// Strokes in a rally that make its winner worth a look.
+let close_up_rally : Int = 6
+
+///|
 let stiff_factor : Double = 0.12 // movement multiplier while stiff
 
 ///|
@@ -260,6 +272,12 @@ struct MatchState {
   point_log : Array[PointRecord]
   mut last_end_kind : Int // 0 winner, 1 unforced, 2 double fault, 3 other
   mut point_start_t : Double // ms.time at the point's first serve attempt; <0 = unset
+  // the ball before the last step, for the picture
+  mut was_active : Bool
+  mut was_x : Double
+  mut was_y : Double
+  mut was_z : Double
+  mut close_up : Bool // this pause shows the winner of the point
 }
 
 ///|
@@ -278,9 +296,10 @@ struct Game {
   mut prac_feed : Int // practice: 0 stroke, 1 serve
   mut prac_shot : Int // practice: shot index
   mut prac_depth : Int // practice: 0 shallow, 1 deep, 2 random
-  mut camera_overhead : Bool // false = default eye-level view, true = bird's-eye
+  mut camera_view : Int // 0 = behind the player, 1 = bird's-eye, 2 = eye level
   mut paused : Bool
   mut time_scale : Double
+  mut blend : Double // the picture is this far (0..1) from the step before to the last one
   mut ms : MatchState?
   mut cpu_vs_cpu : Bool // autotune: side P is AI-driven (autotune.js.mbt)
   mut last_report : String // JSON report of the last completed match
@@ -777,6 +796,11 @@ fn Game::start_match(self : Game) -> Unit {
     point_log: [],
     last_end_kind: 3,
     point_start_t: -1.0,
+    was_active: false,
+    was_x: 0.0,
+    was_y: 0.0,
+    was_z: 0.0,
+    close_up: false,
   }
   self.ms = Some(ms)
   self.state = Match
@@ -1468,11 +1492,21 @@ fn Game::point_end(self : Game, ms : MatchState, winner : @rules.Side, call_text
   @ffi.host_point_highlight(
     self.host, side_int(winner), is_break, is_set, is_set, rally_len,
   )
-  // the winner celebrates a game / break / set
-  if is_game || is_break {
-    @ffi.host_celebrate(self.host, side_int(winner), "big")
-  } else if end_kind == 0 || rally_len >= 8 {
-    @ffi.host_celebrate(self.host, side_int(winner), "point")
+  // A game, an ace or the winner of a long rally: a look at who won it, if the
+  // host agrees, but never twice running. Of the CPU only when it matters.
+  let ace = end_kind == 0 && rally_len <= 1
+  let worth = is_game ||
+    ace ||
+    (end_kind == 0 && rally_len >= close_up_rally && winner == @rules.P)
+  ms.close_up = worth &&
+    !ms.close_up &&
+    @ffi.host_close_up(self.host, side_int(winner))
+  // the winner celebrates (in the close-up, once that is on), the loser does not
+  if is_game || end_kind == 0 || rally_len >= 8 {
+    if !ms.close_up {
+      self.celebrate(winner, is_game)
+    }
+    @ffi.host_celebrate(self.host, side_int(@rules.other(winner)), "down")
   }
   let win_name = names_for(ms, winner)
   @ffi.host_sfx_crowd(self.host, applause(end_kind, rally_len, winner == @rules.P))
@@ -1494,6 +1528,11 @@ fn Game::point_end(self : Game, ms : MatchState, winner : @rules.Side, call_text
   }
   ms.serve_number = 1
   self.refresh_score(ms)
+}
+
+///|
+fn Game::celebrate(self : Game, side : @rules.Side, big : Bool) -> Unit {
+  @ffi.host_celebrate(self.host, side_int(side), if big { "big" } else { "point" })
 }
 
 ///|
@@ -1624,10 +1663,29 @@ fn Game::ball_dead(self : Game, ms : MatchState) -> Unit {
 }
 
 ///|
+/// Is the picture on the winner of the last point? The ball is dead by then.
+fn close_up_now(ms : MatchState) -> Bool {
+  ms.close_up &&
+  ms.point_state == PointOver &&
+  !ms.serve_again &&
+  ms.state_timer >= close_up_from
+}
+
+///|
+/// The names of the views as the host keeps them, in the order the key goes through them.
+let views : Array[String] = ["court", "high", "eye"]
+
+///|
 fn Game::camera_mode(self : Game) -> String {
-  // the player-toggled bird's-eye view overrides the serve/rally framing
-  if self.camera_overhead {
-    return "overhead"
+  // the views from above hold for the whole match; eye level frames the serve apart
+  match self.ms {
+    Some(ms) => if close_up_now(ms) { return "close" }
+    None => ()
+  }
+  match self.camera_view {
+    0 => return "court"
+    1 => return "high"
+    _ => ()
   }
   match self.ms {
     Some(ms) =>
@@ -1881,9 +1939,10 @@ fn Game::handle_match_input(self : Game) -> Unit {
     @ffi.host_show_pause(self.host)
     return
   }
-  // B (or the on-screen camera button) toggles the bird's-eye view
+  // B (or the on-screen camera button) goes round the three views
   if @ffi.host_was_pressed(h, "KeyB") {
-    self.camera_overhead = !self.camera_overhead
+    self.camera_view = (self.camera_view + 1) % views.length()
+    @ffi.host_view_changed(self.host, views[self.camera_view])
     @ffi.host_sfx(self.host, "sfxMenu")
   }
   let shot = str_to_shot(@ffi.host_shot_key(h))
@@ -1891,6 +1950,9 @@ fn Game::handle_match_input(self : Game) -> Unit {
   if ms.point_state == PointOver && walls_on() {
     let pressed = shot is Some(_) || touch_shot || @ffi.host_was_pressed(h, "Enter")
     if pressed {
+      if ms.state_timer < close_up_from {
+        ms.close_up = false // in a hurry: no look at the winner
+      }
       self.skip_pause(ms)
     }
     return // the press is used up
@@ -1923,6 +1985,8 @@ fn Game::skip_pause(self : Game, ms : MatchState) -> Unit {
     if ms.state_timer >= fault_skip_after {
       self.serve_again(ms)
     }
+  } else if close_up_now(ms) && ms.state_timer < close_up_from + close_up_least {
+    () // it has only just begun
   } else if ms.m.winner is None && ms.state_timer >= point_skip_after {
     self.next_point(ms)
   }
@@ -1955,6 +2019,10 @@ pub fn fixed_update(dt : Double) -> Unit {
   }
   ms.time = ms.time + dt
   let b = ms.ball
+  ms.was_active = b.active
+  ms.was_x = b.px
+  ms.was_y = b.py
+  ms.was_z = b.pz
 
   // oscillating serve power meter (human's serve only)
   if ms.point_state == Serving && server(ms) == @rules.P {
@@ -1994,15 +2062,16 @@ pub fn fixed_update(dt : Double) -> Unit {
     // human movement
     let mut hx = @ffi.host_move_x(self.host)
     let mut hz = @ffi.host_move_z(self.host)
-    // While charging, d-pad controls aim only — no movement
-    if ms.human.charging {
+    // While charging, d-pad controls aim only — no movement. Nobody runs through
+    // the picture of the winner either.
+    if ms.human.charging || close_up_now(ms) {
       hx = 0.0
       hz = 0.0
     }
     if (ms.point_state == PreServe || ms.point_state == Serving) && server(ms) == @rules.P {
       hz = 0.0 // slide along the baseline only
     }
-    ms.human.update(dt, hx, hz)
+    ms.human.update(dt, hx, hz, pace=@physics.walk_pace(@vec.hypot2(hx, hz)))
   }
   ms.stats.p_run = ms.stats.p_run +
     @vec.hypot2(ms.human.vel_x, ms.human.vel_z) * dt
@@ -2190,6 +2259,7 @@ pub fn fixed_update(dt : Double) -> Unit {
         b.active = false
         ms.point_state = PreServe
         ms.state_timer = 0.7
+        @ffi.host_crowd_hush(self.host, false) // nothing is being played yet
         ent(ms, sv).end_serve_anim()
         @ffi.host_serve_anim(self.host, side_int(sv), false, "flat")
       }
@@ -2320,7 +2390,19 @@ fn Game::point_over_step(self : Game, ms : MatchState, dt : Double) -> Unit {
       b.active = false
     }
   }
+  let before = close_up_now(ms)
   ms.state_timer = ms.state_timer + dt
+  if close_up_now(ms) && !before {
+    let last = ms.point_log[ms.point_log.length() - 1]
+    self.celebrate(
+      if last.winner == 0 {
+        @rules.P
+      } else {
+        @rules.C
+      },
+      ms.m.points_p == 0 && ms.m.points_c == 0,
+    )
+  }
   if ms.serve_again {
     if ms.state_timer >= fault_fly_dur {
       self.serve_again(ms)
@@ -2370,6 +2452,26 @@ fn recommend_shot_type(ms : MatchState) -> @shots.ShotType? {
 }
 
 ///|
+/// Something put elsewhere (further than a step can carry it) is drawn there at once.
+fn between(was : Double, now : Double, k : Double) -> Double {
+  if @vec.dabs(now - was) > 0.5 {
+    now
+  } else {
+    was + (now - was) * k
+  }
+}
+
+///|
+/// Tell the logic how much time (as a share of a step) is waiting to be played,
+/// before frame_update. A paused picture stands still.
+pub fn set_blend(k : Double) -> Unit {
+  let self = g()
+  if !self.paused {
+    self.blend = @vec.clampd(k, 0.0, 1.0)
+  }
+}
+
+///|
 pub fn frame_update(dt : Double) -> Unit {
   let self = g()
   if self.state != Match && self.state != Results {
@@ -2381,10 +2483,21 @@ pub fn frame_update(dt : Double) -> Unit {
   }
   let h = self.host
   let b = ms.ball
-  // push entity visuals once per render frame
-  @ffi.host_set_ball(h, b.active, b.px, b.py, b.pz, b.sx, b.sy, b.sz)
-  @ffi.host_set_player(h, 0, ms.human.pos_x, ms.human.pos_z, ms.human.vel_x, ms.human.vel_z)
-  @ffi.host_set_player(h, 1, ms.cpu.pos_x, ms.cpu.pos_z, ms.cpu.vel_x, ms.cpu.vel_z)
+  // push entity visuals once per render frame, where they are between the last two
+  // steps: a frame that gets 2 steps and the next that gets 3 still move evenly
+  let k = if ms.was_active { self.blend } else { 1.0 }
+  @ffi.host_set_ball(
+    h, b.active,
+    between(ms.was_x, b.px, k), between(ms.was_y, b.py, k), between(ms.was_z, b.pz, k),
+    b.sx, b.sy, b.sz,
+  )
+  for side, p in [ms.human, ms.cpu] {
+    @ffi.host_set_player(
+      h, side,
+      between(p.was_x, p.pos_x, self.blend), between(p.was_z, p.pos_z, self.blend),
+      p.vel_x, p.vel_z,
+    )
+  }
   @ffi.host_camera_update(h, dt, self.camera_mode())
 
   // reach zone colour + alert
@@ -2560,9 +2673,10 @@ pub fn game_init(host : @ffi.Host, seed : Int) -> Unit {
     prac_feed: 0,
     prac_shot: 0,
     prac_depth: 2, // default to random depth
-    camera_overhead: true, // default to the bird's-eye view
+    camera_view: 0,
     paused: false,
     time_scale: 1.0,
+    blend: 1.0,
     ms: None,
     cpu_vs_cpu: false,
     last_report: "",
@@ -2576,5 +2690,11 @@ pub fn game_init(host : @ffi.Host, seed : Int) -> Unit {
     _ => () // unknown (incl. legacy "full") keeps the default On
   }
   self.sel_left = @ffi.host_load_hand(host) == "left"
+  let view = @ffi.host_load_view(host)
+  for i, name in views {
+    if name == view {
+      self.camera_view = i
+    }
+  }
   self.show_title()
 }

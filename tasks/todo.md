@@ -539,3 +539,14 @@ Scripted human, 100 matches of 240 s per cell; points won by the CPU are +-1.3-1
   the net: normal 58 / 42 % of the points won (quick hits), 53 / 49 % (half charged); hard 46 / 31 and 37 / 34 %.
 - Nothing but lobs is no better than nothing but slices: hard 54 / 54 %, against the all-rounder.
 - The CPU decides and hits as before: all goldens unchanged.
+
+## View and presence (sunny court, second UX round)
+
+Design: `design_docs/view-and-presence.md`
+
+- [x] Sky dome per lighting mood, brighter light and stands
+- [x] Court view as the default (wide and upright), three views remembered
+- [x] Replays from recorded poses, close-ups of the winner, the loser's reaction
+- [x] Body lean, stick walk, gamepad, even motion at any refresh rate
+- [x] Key guide out of the way, CPU in red
+- [x] `npm run presentation:check`

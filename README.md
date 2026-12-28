@@ -64,13 +64,26 @@ The home screen offers two modes:
 
 | Action | Keys |
 |---|---|
-| Move | Arrow keys — you strafe facing forward; diagonals combine (e.g. up+left); movement has real acceleration and braking |
+| Move | Arrow keys — you strafe facing forward; diagonals combine (e.g. up+left). You start and stop at once |
 | Stroke | Press Z/J (flat), X/K (topspin), C/L (slice), V (drop), S (lob) to hit — **no charge needed for a solid shot**. **Hold** to charge for extra pace (a bonus on top), and release in the sweet spot for a **Perfect Hit**. Longer charge = more power with no downside |
 | Serve | Space to toss, then Z/X/C (flat / kick / slice) when the **power meter** is in the green band; overpowering it is fast but wild |
 | Aim | hold a direction **at the moment you release** — works for strokes and serves (left/right = sides, up = deep, down = short) |
-| Camera | **B** toggles between the default behind-the-player view and a high **bird's-eye** view from above and behind you |
+| Camera | **B** goes round three views: **court** (behind and above you, like television; default), **high** (bird's-eye) and **eye level**. The choice is remembered |
+| Help | **H** shows or hides the key guide |
 | Pause | Esc opens a Resume/Quit pause menu (P or Esc resumes) |
 | Menus | Arrows + Enter, Esc = back |
+
+### Gamepad
+
+Any standard pad works in the browser as soon as you press a button on it:
+
+| Action | Pad |
+|---|---|
+| Move and aim | Left stick (push a little to walk) or the cross |
+| Strokes | Hold and release **A** flat, **B** topspin, **X** slice, **Y** lob, **RB** drop |
+| Serve | A, B or X to toss, and again when the power meter is in the green band |
+| View / pause | Back / Start |
+| Menus | Cross or stick to choose, A or Start to go on; Y on the results for a rematch |
 
 ### Touch / on-screen controls
 
@@ -86,14 +99,15 @@ with both hands):
     and hits your strokes during a rally. **Hold** it to charge and **release** to
     hit. Pick the shot above it (LOB / DROP / FLAT / TOP / SLICE); a dot marks the suggested one,
     and LOB and DROP are used once and then go back to the shot before.
-  - **Top-right**: `🎥` toggles the camera view (same as the **B** key),
+  - **Top-right**: `🎥` changes the camera view (same as the **B** key),
     `⌨` / `🎮` toggles the on-screen controls on/off (the choice is
     remembered), `✕` quits to the menu.
 
 ### Reading the screen
 
-- The camera sits just behind your player (third-person), so you see your own
-  player from behind; it stays facing the court and never looks up.
+- The camera sits behind and above your player, facing the court. You wear green, the CPU red.
+- After a game, an ace or a long rally that you win, the picture may cut to the winner, and big points are
+  replayed in slow motion. Both can be turned off in the settings (⚙).
 - **Yellow ring** — where the incoming ball will land.
 - **Trajectory dots** — the incoming ball's predicted path from just before
   the bounce: yellow dots down to the bounce, cyan dots for the arc after

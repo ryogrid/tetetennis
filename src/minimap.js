@@ -1,7 +1,6 @@
 // 2D top-down court minimap: shows ball and player positions on a plan view
-// of the singles court. Visible only in the default behind-player camera mode
-// (not the overhead/bird's-eye view), so the player can see where their shots
-// are landing.
+// of the singles court. Visible only at eye level: the views
+// from above show it themselves.
 
 const COURT_HALF_LEN = 11.885;   // half-length (m) — net is at z=0
 const COURT_HALF_WIDTH = 4.115;  // half-width (m) — singles
@@ -26,7 +25,7 @@ export function createMinimap() {
   canvas.width = W;
   canvas.height = H;
   Object.assign(canvas.style, {
-    position: 'fixed',
+    position: 'absolute',
     top: '108px',     // below the tc-bar's second row (top-right buttons)
     right: '12px',
     zIndex: '10',

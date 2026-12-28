@@ -15,7 +15,8 @@
     "test:js": "moon test --target js",
     "autotune:match": "node scripts/autotune/run_match.mjs",
     "motion:check": "node scripts/motion-check.mjs",
-    "sound:check": "node scripts/sound-check.mjs"
+    "sound:check": "node scripts/sound-check.mjs",
+    "presentation:check": "node scripts/presentation-check.mjs"
   },
   "dependencies": {
     "three": "^0.165.0"

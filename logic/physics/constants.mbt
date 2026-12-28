@@ -198,3 +198,22 @@ pub fn reach(rea : Double) -> Double {
 pub fn serve_contact_h(rea : Double) -> Double {
   2.55 + 0.55 * rea / 100.0
 }
+
+///|
+/// A stick pushed less than this far walks. Below 0.7, so that a diagonal key
+/// press still runs along the baseline before a serve.
+let walk_tilt : Double = 0.6
+
+///|
+/// The slowest walk, as a share of the full speed.
+let walk_slowest : Double = 0.3
+
+///|
+/// The share of the full speed that a stick pushed `tilt` (0..1) of the way asks for.
+pub fn walk_pace(tilt : Double) -> Double {
+  if tilt >= walk_tilt {
+    1.0
+  } else {
+    walk_slowest + (1.0 - walk_slowest) * @vec.dmax(0.0, tilt) / walk_tilt
+  }
+}

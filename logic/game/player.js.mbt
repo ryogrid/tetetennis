@@ -8,6 +8,8 @@ struct Player {
   stats : @shots.Stats
   mut pos_x : Double
   mut pos_z : Double
+  mut was_x : Double // before the last step, for the picture
+  mut was_z : Double
   mut vel_x : Double
   mut vel_z : Double
   mut swinging : Bool
@@ -50,6 +52,8 @@ fn create_player(
       @rules.P => 12.5
       @rules.C => -12.5
     },
+    was_x: 0.0,
+    was_z: 0.0,
     vel_x: 0.0,
     vel_z: 0.0,
     swinging: false,
@@ -110,9 +114,18 @@ fn Player::place(self : Player, x : Double, z : Double) -> Unit {
 }
 
 // fixed-step movement; any non-zero move input snaps immediately to a constant
-// top speed in that direction. Advances swing/serve timers + run phase.
+// speed in that direction, however long the vector is: top speed, or the share
+// `pace` of it. Advances swing/serve timers + run phase.
 ///|
-fn Player::update(self : Player, dt : Double, move_x : Double, move_z : Double) -> Unit {
+fn Player::update(
+  self : Player,
+  dt : Double,
+  move_x : Double,
+  move_z : Double,
+  pace? : Double = 1.0,
+) -> Unit {
+  self.was_x = self.pos_x
+  self.was_z = self.pos_z
   // post-impact stiffness nearly halts movement briefly after a hit
   let slow = if self.stiff_t > 0.0 {
     stiff_factor
@@ -123,7 +136,7 @@ fn Player::update(self : Player, dt : Double, move_x : Double, move_z : Double) 
   }
   let move_len = @vec.hypot2(move_x, move_z)
   if move_len > 1.0e-6 {
-    let speed = self.max_speed * slow
+    let speed = self.max_speed * slow * pace
     self.vel_x = move_x / move_len * speed
     self.vel_z = move_z / move_len * speed
   } else {

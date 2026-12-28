@@ -229,31 +229,31 @@ function standParts(length, floor, panels) {
   for (let row = 0; row < ROWS; row++) {
     const y = floor + row * RISE;
     // tread, and a riser that catches a little light along its edge
-    parts.push(box(length, 0.06, TREAD, 0, y - 0.03, -(row + 0.5) * TREAD, 0x3a3d44));
-    parts.push(box(length, RISE, 0.05, 0, y - RISE / 2, -row * TREAD - 0.025, 0x24262c));
-    parts.push(box(length, 0.03, 0.07, 0, y - 0.005, -row * TREAD - 0.03, 0x5b5f68));
+    parts.push(box(length, 0.06, TREAD, 0, y - 0.03, -(row + 0.5) * TREAD, 0x868c95));
+    parts.push(box(length, RISE, 0.05, 0, y - RISE / 2, -row * TREAD - 0.025, 0x5f656f));
+    parts.push(box(length, 0.03, 0.07, 0, y - 0.005, -row * TREAD - 0.03, 0xa9afb7));
     for (let i = 11; i < n; i += 13) { // half steps on the stairways
       const x = (i + 0.5 - (n - 1) / 2) * PITCH;
-      parts.push(box(PITCH * 1.9, RISE / 2, TREAD * 0.5, x, y + RISE / 4, -(row + 0.75) * TREAD, 0x4b4f58));
+      parts.push(box(PITCH * 1.9, RISE / 2, TREAD * 0.5, x, y + RISE / 4, -(row + 0.75) * TREAD, 0x99a0a9));
       parts.push(box(PITCH * 1.9, 0.02, 0.05, x, y + RISE / 2, -(row + 0.52) * TREAD, 0xb9a24a));
     }
   }
   const back = floor + ROWS * RISE;
-  parts.push(box(length, back + 1.1, 0.12, 0, (back + 1.1) / 2, -ROWS * TREAD - 0.06, 0x191b21));
+  parts.push(box(length, back + 1.1, 0.12, 0, (back + 1.1) / 2, -ROWS * TREAD - 0.06, 0x2f5f92));
   // front wall: padded windscreen panels between posts, with a rail on top
   if (panels) {
-    parts.push(box(length, floor + 0.12, 0.08, 0, (floor + 0.12) / 2, -0.02, 0x10365c));
+    parts.push(box(length, floor + 0.12, 0.08, 0, (floor + 0.12) / 2, -0.02, 0x1c5288));
     for (let x = -length / 2 + 1; x < length / 2; x += 2) {
-      parts.push(box(0.03, floor + 0.1, 0.02, x, (floor + 0.1) / 2, 0.026, 0x0a1f2c));
+      parts.push(box(0.03, floor + 0.1, 0.02, x, (floor + 0.1) / 2, 0.026, 0x123a5e));
     }
     parts.push(box(length, 0.03, 0.02, 0, 0.05, 0.028, 0xb9c0c7));
   }
-  parts.push(box(length, 0.05, 0.12, 0, floor + 0.14, -0.04, 0x8a929b));
+  parts.push(box(length, 0.05, 0.12, 0, floor + 0.14, -0.04, 0xb4bbc3));
   for (let x = -length / 2 + 1; x < length / 2; x += 2) {
-    parts.push(bar([x, floor + 0.14, -0.05], [x, floor + 0.62, -0.05], 0.014, 0x8a929b, 4));
+    parts.push(bar([x, floor + 0.14, -0.05], [x, floor + 0.62, -0.05], 0.014, 0xb4bbc3, 4));
   }
   parts.push(bar([-length / 2, floor + 0.62, -0.05], [length / 2, floor + 0.62, -0.05], 0.018, 0xa6adb5, 5));
-  parts.push(bar([-length / 2, floor + 0.38, -0.05], [length / 2, floor + 0.38, -0.05], 0.01, 0x8a929b, 4));
+  parts.push(bar([-length / 2, floor + 0.38, -0.05], [length / 2, floor + 0.38, -0.05], 0.01, 0xb4bbc3, 4));
   return parts;
 }
 
@@ -292,9 +292,9 @@ export function buildCrowd() {
   const place = new THREE.Matrix4();
   const q = new THREE.Quaternion();
   const up = new THREE.Vector3(0, 1, 0);
-  // a dark slope behind the near wall, for the replay camera; seen from the court only
+  // a plain blue slope behind the near wall, for the replay camera; seen from the court only
   concrete.push(paint(new THREE.PlaneGeometry(SIDE_X * 2, 6.2)
-    .rotateX(-0.45).rotateY(Math.PI).translate(0, 3.95, WALL.z + 3.3), 0x15171c));
+    .rotateX(-0.45).rotateY(Math.PI).translate(0, 3.95, WALL.z + 3.3), 0x2a5480));
   stands.forEach(({ len, at, yaw, floor }, si) => {
     place.makeRotationY(yaw).setPosition(...at);
     for (const g of standParts(len, floor, si < 2)) concrete.push(g.applyMatrix4(place));
@@ -312,7 +312,7 @@ export function buildCrowd() {
   const standMesh = new THREE.Mesh(merge(concrete), new THREE.MeshLambertMaterial({ vertexColors: true }));
   group.add(standMesh);
   const seatMesh = new THREE.InstancedMesh(
-    seatGeometry(), new THREE.MeshLambertMaterial({ color: 0x1f4f7a, vertexColors: true }), seats.length,
+    seatGeometry(), new THREE.MeshLambertMaterial({ color: 0x2f6ca6, vertexColors: true }), seats.length,
   );
   seats.forEach((m, i) => seatMesh.setMatrixAt(i, m));
   group.add(seatMesh);

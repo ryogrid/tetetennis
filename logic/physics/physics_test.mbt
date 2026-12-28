@@ -434,3 +434,17 @@ test "wall: a corner sends the ball back from both sides" {
   hit_walls(b, 9.9, -18.0, ev)
   assert_true(ev.length() == 2 && b.vx < 0.0 && b.vz > 0.0 && !beyond_walls(b))
 }
+
+///|
+test "a stick walks when pushed a little and runs when pushed far" {
+  assert_true(@physics.walk_pace(1.0) == 1.0)
+  assert_true(@physics.walk_pace(0.707) == 1.0) // a diagonal key press, one axis of it
+  assert_true(@physics.walk_pace(0.6) == 1.0)
+  assert_true(@physics.walk_pace(0.12) > 0.3 && @physics.walk_pace(0.12) < 0.5)
+  let mut last = 0.0
+  for i in 0..<11 {
+    let v = @physics.walk_pace(i.to_double() / 10.0)
+    assert_true(v >= last && v >= 0.3 && v <= 1.0)
+    last = v
+  }
+}

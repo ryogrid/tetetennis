@@ -443,9 +443,11 @@ the persona cards.
 
 ## 10. Camera & Visual Hints
 
-The camera sits just behind the human player (third-person), facing the court. Because
-you can't see your own contact point from there, several on-court aids are rendered
-(`src/entities/ball.js`, `src/render-host.js`, `src/ui.js`):
+Three views (`src/camera.js`), changed with `B` and remembered: **court** (default; 6 m up, 8 m behind the
+player, 50 degree lens; higher on an upright phone), **high** (9.5 m up) and **eye level**. While the ball is dead the
+picture may cut to the winner of the point or show a replay with the recorded poses. See `view-and-presence.md`, also for the sky,
+the light and the gamepad. Ball and players are drawn between the last two of the 240 steps per second, so motion is even at any
+refresh rate. Several on-court aids are rendered (`src/entities/ball.js`, `src/render-host.js`, `src/ui.js`):
 
 - **Yellow landing ring** — where the incoming ball will first bounce.
 - **Trajectory dots** — the incoming path: **yellow** down to the bounce, **cyan** for

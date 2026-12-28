@@ -11,7 +11,9 @@ export function createInput(onFirstInput) {
   const pressed = new Set();
   // analog movement (touch joystick): used in place of the arrow keys when active
   const axis = { x: 0, z: 0, active: false };
-  let first = false;
+  // the gamepad (see gamepad.js): key codes it holds, and its stick
+  let padDown = new Set();
+  let padAxis = { x: 0, z: 0 };
   let hapticsEnabled = true; // contact-feel rumble/vibrate (immersion 06 §6.7)
   // Touch shot-type selection (mobile): the on-screen picker's buttons pick these
   // instead of a random choice. Serve and stroke are remembered independently
@@ -21,11 +23,12 @@ export function createInput(onFirstInput) {
 
   function norm(code) { return ALIASES[code] || code; }
 
-  function firstInput() {
-    if (!first) { first = true; if (onFirstInput) onFirstInput(); }
-  }
+  const held = (code) => down.has(code) || padDown.has(code);
 
-  // any touch/click counts as first interaction (resumes audio context)
+  // Browsers let sound start only from a key, a click or a touch, and not every
+  // time: ask again on each one until it runs.
+  function firstInput() { if (onFirstInput) onFirstInput(); }
+
   window.addEventListener('pointerdown', firstInput);
 
   window.addEventListener('keydown', (e) => {
@@ -52,18 +55,19 @@ export function createInput(onFirstInput) {
       if (m > 1) { x /= m; z /= m; }
       return { x, z };
     }
+    if (padAxis.x || padAxis.z) return padAxis;
     let x = 0, z = 0;
-    if (down.has('ArrowLeft')) x -= 1;
-    if (down.has('ArrowRight')) x += 1;
-    if (down.has('ArrowUp')) z -= 1;
-    if (down.has('ArrowDown')) z += 1;
+    if (held('ArrowLeft')) x -= 1;
+    if (held('ArrowRight')) x += 1;
+    if (held('ArrowUp')) z -= 1;
+    if (held('ArrowDown')) z += 1;
     const m = Math.hypot(x, z);
     if (m > 1) { x /= m; z /= m; }
     return { x, z };
   }
 
   return {
-    isDown: (code) => down.has(code),
+    isDown: held,
     wasPressed: (code) => pressed.has(code),
     moveX() { return moveVec().x; },
     moveZ() { return moveVec().z; },
@@ -78,11 +82,11 @@ export function createInput(onFirstInput) {
     },
     // currently-held shot key (hold-to-charge); '' if none
     shotHeld() {
-      if (down.has('KeyZ')) return 'flat';
-      if (down.has('KeyX')) return 'topspin';
-      if (down.has('KeyC')) return 'slice';
-      if (down.has('KeyV')) return 'drop';
-      if (down.has('KeyS')) return 'lob';
+      if (held('KeyZ')) return 'flat';
+      if (held('KeyX')) return 'topspin';
+      if (held('KeyC')) return 'slice';
+      if (held('KeyV')) return 'drop';
+      if (held('KeyS')) return 'lob';
       return '';
     },
     // on-screen buttons synthesize the same key codes as the keyboard
@@ -106,6 +110,12 @@ export function createInput(onFirstInput) {
       firstInput();
       axis.x = x; axis.z = z;
       axis.active = Math.hypot(x, z) > 0.001;
+    },
+    // what the gamepad holds now, as key codes, and its stick
+    setPad(codes, move) {
+      for (const c of codes) if (!padDown.has(c)) { pressed.add(c); firstInput(); }
+      padDown = codes;
+      padAxis = move;
     },
     endFrame() { pressed.clear(); },
     /** Any key or button that means "go on". Escape does too, and still pauses. */
