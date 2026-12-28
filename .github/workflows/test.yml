@@ -30,4 +30,4 @@ jobs:
       - run: moon build --target js --release
       - run: npm run build
       # Two copies of the compiled logic play each other over a simulated network.
-      - run: npm run online:check -- 1
+      - run: node scripts/dbg.mjs
