@@ -1,6 +1,6 @@
 # tetetennis
 
-A browser 3D tennis game. One-set match, you vs the CPU, with physically-based
+A browser 3D tennis game. One-set match, you vs the CPU or another person, with physically-based
 ball flight (drag + Magnus effect) on a fixed hard court, with walls behind the
 players that the ball comes back from.
 
@@ -41,7 +41,7 @@ manifest icons live in `public/` (the generator script lives on the
 
 ## Game modes
 
-The home screen offers two modes:
+The home screen offers these modes:
 
 - **Match** — a scored singles set against the CPU. Choose the difficulty, the
   CPU's playing style, set length, assist level and the **hand you play with** (right by
@@ -57,6 +57,9 @@ The home screen offers two modes:
   stroke feeds — the **depth** (shallow forecourt / deep backcourt / random). Feeds vary
   side-to-side so you have to move. Esc → Quit returns to the home screen. See
   [`design/practice-mode/practice-mode.md`](design/practice-mode/practice-mode.md).
+- **Online** — a match against another person. One of you chooses **Make a code** and tells the code to the other, who
+  chooses **Enter a code**. The match begins at once. It is only there if the site was built for it, see
+  [Online matches](#online-matches).
 
 ## How to play
 
@@ -185,6 +188,25 @@ into the box (the safe second serve); **slice** bends to a right-hander's left (
 left-hander's right) in the air and breaks further the same way off the bounce, staying
 low. Each has a motion of its own. The CPU serves like a player: mostly flat first
 serves mixed with slice and the odd kick, safer kicks and slices on the second.
+
+## Online matches
+
+The two browsers meet through [Convex](https://www.convex.dev/) and then talk to each other directly (WebRTC). Where that is
+not possible, the match goes through Convex. How it works: [`design_docs/online-match.md`](design_docs/online-match.md).
+
+To switch it on for the site on GitHub Pages:
+
+1. Make an account and a project on [dashboard.convex.dev](https://dashboard.convex.dev). The free plan is enough.
+2. Open the project's **production** deployment, go to its settings, and under **Deploy keys** choose **Generate a deploy key**
+   (permission `deployment:deploy`).
+3. On GitHub, under **Settings → Secrets and variables → Actions**, make a repository secret `CONVEX_DEPLOY_KEY` with that key. It
+   is a password: put it nowhere else.
+4. Run the workflow **Deploy to GitHub Pages**. It sends the functions in `convex/` to Convex and builds the site with the address of the deployment.
+
+Without the secret the site is built as before, without the online mode. To try it on your own computer, run `npx convex dev` once: it asks for the
+project and writes `VITE_CONVEX_URL` to `.env.local`, which `npm run dev` reads.
+
+`npm run online:check` plays matches between two copies of the game over a simulated network and compares both sides.
 
 ## Court
 

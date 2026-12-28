@@ -92,6 +92,7 @@ enum AppState {
   MenuSetup // screen 1: MATCH/PRACTICE mode + mode-dependent settings as rows
   Match
   Results
+  Lobby // the host's own screen for making or entering a code
 } derive(Eq)
 
 // One configurable row on the setup screen. The row list is mode-dependent
@@ -218,6 +219,7 @@ enum RallyPhase {
 struct MatchState {
   human : Player
   hand : Double // the human's: 1 right-handed, -1 left-handed
+  foe_hand : Double // the opponent's; the CPU is always right-handed
   cpu : Player
   ai : @ai.Ai
   ball : @physics.Ball
@@ -284,7 +286,9 @@ struct Game {
   mut sel_left : Bool // the human plays left-handed
   mut sel_play : Int // CPU playing style: index into @ai.plays
   mut sel_games : Int // games to win the set
-  mut is_practice : Bool // home-screen mode: false = MATCH, true = PRACTICE
+  mut is_practice : Bool // home-screen mode PRACTICE
+  mut is_online : Bool // home-screen mode ONLINE; neither = MATCH
+  mut online : Online? // the match against another computer (online.js.mbt)
   mut prac_feed : Int // practice: 0 stroke, 1 serve
   mut prac_shot : Int // practice: shot index
   mut prac_depth : Int // practice: 0 shallow, 1 deep, 2 random
@@ -443,6 +447,7 @@ fn names_c() -> String {
 // The ordered list of rows shown on the setup screen for the current mode.
 // MATCH: mode + assist + hand + difficulty + CPU style + games.
 // PRACTICE: mode + assist + hand + feed + shot (+ depth, stroke feeds only).
+// ONLINE (where the host offers it): mode + assist + hand + games.
 ///|
 fn Game::setup_rows(self : Game) -> Array[RowKind] {
   // Rows common to both modes (Mode, Assist, Hand) come first, in the same order, so
@@ -454,6 +459,8 @@ fn Game::setup_rows(self : Game) -> Array[RowKind] {
     } else {
       [Mode, Assist, Hand, Feed, Shot]
     }
+  } else if self.is_online {
+    [Mode, Assist, Hand, Games]
   } else {
     [Mode, Assist, Hand, Difficulty, CpuStyle, Games]
   }
@@ -463,7 +470,7 @@ fn Game::setup_rows(self : Game) -> Array[RowKind] {
 fn Game::show_setup(self : Game) -> Unit {
   @ffi.host_show_setup(
     self.host,
-    self.is_practice,
+    self.mode_index(),
     self.setup_row,
     2,
     self.sel_difficulty,
@@ -475,6 +482,33 @@ fn Game::show_setup(self : Game) -> Unit {
     self.prac_shot,
     self.prac_depth,
   )
+}
+
+///|
+/// 0 match, 1 practice, 2 online: the order on the screen.
+fn Game::mode_index(self : Game) -> Int {
+  if self.is_practice {
+    1
+  } else if self.is_online {
+    2
+  } else {
+    0
+  }
+}
+
+///|
+fn Game::mode_count(self : Game) -> Int {
+  if @ffi.host_online_offered(self.host) {
+    3
+  } else {
+    2
+  }
+}
+
+///|
+fn Game::set_mode(self : Game, mode : Int) -> Unit {
+  self.is_practice = mode == 1
+  self.is_online = mode == 2
 }
 
 ///|
@@ -490,7 +524,8 @@ fn Game::setup_change(self : Game, dir : Int) -> Unit {
   let rows = self.setup_rows()
   match rows[self.setup_row] {
     Mode => {
-      self.is_practice = !self.is_practice
+      let n = self.mode_count()
+      self.set_mode((self.mode_index() + dir + n) % n)
       // the row list changed length; keep focus in range
       let n = self.setup_rows().length()
       if self.setup_row >= n {
@@ -536,7 +571,7 @@ fn Game::setup_set(self : Game, row : Int, val : Int) -> Unit {
   self.setup_row = row
   match rows[row] {
     Mode => {
-      self.is_practice = val == 1
+      self.set_mode(val)
       let n = self.setup_rows().length()
       if self.setup_row >= n {
         self.setup_row = n - 1
@@ -568,6 +603,10 @@ fn Game::setup_set(self : Game, row : Int, val : Int) -> Unit {
 
 ///|
 fn Game::back_to_home(self : Game) -> Unit {
+  self.leave_online()
+  if self.is_online {
+    @ffi.host_online_note(self.host, "") // that the other side has left
+  }
   self.state = MenuSetup
   self.setup_row = 0
   self.show_setup()
@@ -687,7 +726,7 @@ fn Game::human_hand(self : Game) -> Double {
 fn hand_of(ms : MatchState, side : @rules.Side) -> Double {
   match side {
     @rules.P => ms.hand
-    @rules.C => 1.0 // the CPU is always right-handed
+    @rules.C => ms.foe_hand
   }
 }
 
@@ -730,6 +769,10 @@ fn Game::start_match(self : Game) -> Unit {
     None => create_player(@rules.P, char_p, 1.32) // human-only speed buff (+10% over 1.2)
   }
   let cpu = create_player(@rules.C, char_c, ai.diff.speed_mul)
+  let (foe_hand, target_games) = match self.online {
+    Some(o) => (if o.foe_left { -1.0 } else { 1.0 }, o.games)
+    None => (1.0, self.sel_games)
+  }
   let practice : Practice? = if self.is_practice {
     Some({ feed: self.prac_feed, shot: self.prac_shot, depth: self.prac_depth })
   } else {
@@ -739,6 +782,8 @@ fn Game::start_match(self : Game) -> Unit {
   // Otherwise side P serves first unless a balance study set first_server = 1 (C).
   let first_server = if self.is_practice {
     @rules.C
+  } else if self.online is Some(o) {
+    if o.first { @rules.P } else { @rules.C }
   } else if @tuning.t.first_server == 1 {
     @rules.C
   } else {
@@ -747,10 +792,11 @@ fn Game::start_match(self : Game) -> Unit {
   let ms : MatchState = {
     human,
     hand: self.human_hand(),
+    foe_hand,
     cpu,
     ai,
     ball: @physics.make_ball(),
-    m: @rules.create_match(first_server, target_games=self.sel_games),
+    m: @rules.create_match(first_server, target_games~),
     surface,
     surface_id,
     point_state: PreServe,
@@ -800,14 +846,14 @@ fn Game::start_match(self : Game) -> Unit {
   }
   self.ms = Some(ms)
   self.state = Match
-  if !self.is_practice {
+  if !self.is_practice && self.online is None {
     @ffi.host_save_setup(
       self.host, self.sel_difficulty, self.sel_play, games_idx_of(self.sel_games),
     )
   }
   self.paused = false
   @ffi.host_start_match(
-    self.host, surface_id, self.sel_player, self.sel_opp, ms.hand < 0.0,
+    self.host, surface_id, self.sel_player, self.sel_opp, ms.hand < 0.0, ms.foe_hand < 0.0,
   )
   @ffi.host_hide_menu(self.host)
   @ffi.host_show_hud(self.host)
@@ -983,7 +1029,7 @@ fn Game::position_for_serve(self : Game, ms : MatchState) -> Unit {
   let box_cx = (box.x_min + box.x_max) / 2.0
   // the CPU receiver reads the serve angle (sharper at higher difficulty); the
   // human receiver uses the neutral bisector and then moves themselves
-  let shift = if rc == @rules.C {
+  let shift = if rc == @rules.C && self.online is None {
     @ai.return_shift_factor(ms.ai)
   } else {
     match ms.ai_p {
@@ -992,7 +1038,7 @@ fn Game::position_for_serve(self : Game, ms : MatchState) -> Unit {
     }
   }
   // ...and picks its depth by the serve it expects
-  let setback = if is_practice_ms(ms) {
+  let setback = if is_practice_ms(ms) || self.online is Some(_) {
     0.0
   } else if rc == @rules.C {
     @ai.return_setback(ms.ai, ms.serve_number == 2)
@@ -1040,6 +1086,7 @@ fn Game::position_for_serve(self : Game, ms : MatchState) -> Unit {
   }
   @ffi.host_point_situation(self.host, sit)
   @ffi.host_tension(self.host, @rules.situation_tension(sit))
+  self.online_ready(ms)
 }
 
 ///|
@@ -1049,6 +1096,9 @@ fn Game::start_toss(self : Game, ms : MatchState, kind : @shots.ServeType) -> Un
     ms.point_start_t = ms.time // first serve attempt (lets/2nd serves keep it)
   }
   let sv = server(ms)
+  if sv == @rules.P {
+    self.tell_toss(ms, kind)
+  }
   let e = ent(ms, sv)
   let sv_sign = match sv {
     @rules.P => 1.0
@@ -1136,6 +1186,7 @@ fn Game::execute_serve(
     @ffi.host_flash_shot(self.host, serve_flash_str(ty))
     // user's serve: show serve type + speed together
     @ffi.host_serve_info(self.host, serve_label(ty), speed * 3.6)
+    self.tell_shot(ms, "serve", serve_flash_str(ty), [@shots.serve_accuracy(power)])
   } else {
     @ffi.host_serve_speed_toast(self.host, speed * 3.6)
   }
@@ -1328,6 +1379,9 @@ fn Game::attempt_contact(
           if held_too_long { "HELD TOO LONG" } else { r.note },
           (r.q * 100.0).to_int(),
         )
+        self.tell_shot(ms, "shot", shot_type_str(r.shot_type), [
+          bit(r.volley), bit(r.mishit), bit(r.stretched || dive_q > 0.0), r.q,
+        ])
       }
       self.mark_landing(ms)
       true
@@ -1564,7 +1618,7 @@ fn Game::process_bounce(self : Game, ms : MatchState, px : Double, pz : Double, 
   if ms.rally_phase == Serve {
     if @shots.is_serve_box_in(px, pz, server(ms), ms.court_side) {
       if ms.serve_net_touched {
-        self.let_serve(ms)
+        self.call(ms, Let)
         return
       }
       if ms.serve_number == 1 {
@@ -1576,7 +1630,7 @@ fn Game::process_bounce(self : Game, ms : MatchState, px : Double, pz : Double, 
       ms.rally_phase = Live
       ms.bounces = 1
     } else {
-      self.fault(ms)
+      self.call(ms, Fault)
     }
     return
   }
@@ -1585,8 +1639,7 @@ fn Game::process_bounce(self : Game, ms : MatchState, px : Double, pz : Double, 
   if ms.bounces == 0 {
     if ms.last_hit_by == Some(side) {
       // ball never made it across (net dribble / mishit straight down)
-      self.record_error(ms, side) // unforced error by the hitter
-      self.point_end(ms, @rules.other(side), "")
+      self.call(ms, Short)
       return
     }
     let in_x = @vec.dabs(px) <= @physics.court_half_width + @physics.line_grace
@@ -1602,10 +1655,10 @@ fn Game::process_bounce(self : Game, ms : MatchState, px : Double, pz : Double, 
         ms.stats.deep_first_bounces = ms.stats.deep_first_bounces + 1
       }
     } else {
-      self.ball_out(ms)
+      self.call(ms, Out)
     }
   } else {
-    self.ball_past(ms)
+    self.call(ms, Past)
   }
 }
 
@@ -1649,8 +1702,8 @@ fn Game::ball_past(self : Game, ms : MatchState) -> Unit {
 /// winner is the one the next bounce would have found.
 fn Game::ball_dead(self : Game, ms : MatchState) -> Unit {
   match ms.rally_phase {
-    Serve => self.fault(ms)
-    Live => if ms.bounces == 0 { self.ball_out(ms) } else { self.ball_past(ms) }
+    Serve => self.call(ms, Fault)
+    Live => self.call(ms, if ms.bounces == 0 { Out } else { Past })
     _ => ()
   }
 }
@@ -1850,6 +1903,7 @@ fn Game::fire_charged_swing(self : Game, ms : MatchState, safety : Bool) -> Unit
     ms.bounces, b.py, b.pz, ph.charge_type, volley_forecourt,
   )
   @ffi.host_start_swing(self.host, 0, shot_type_str(ph.charge_type), fh, motion)
+  self.tell_swing(ph.charge_type, fh, motion)
   @ffi.host_hide_charge(self.host)
 }
 
@@ -1985,6 +2039,9 @@ fn Game::take_off(
   ty : @shots.ShotType,
   aim : Double,
 ) -> Unit {
+  if side == @rules.P {
+    self.tell_dive(ms, d, ty)
+  }
   ent(ms, side).start_dive(d, ty, aim)
   @ffi.host_dive(self.host, side_int(side), d.dx, d.dz, d.x, d.y, d.z, d.t)
 }
@@ -2195,6 +2252,18 @@ fn Game::should_safety_hit(self : Game, ms : MatchState) -> Bool {
 }
 
 ///|
+/// The settings are made: on to the match, or to the screen where the two sides meet.
+fn Game::go(self : Game) -> Unit {
+  @ffi.host_sfx(self.host, "sfxConfirm")
+  if self.is_online {
+    self.state = Lobby
+    @ffi.host_online_open(self.host, self.sel_games, self.sel_left)
+  } else {
+    self.start_match()
+  }
+}
+
+///|
 pub fn handle_input() -> Unit {
   let self = g()
   if self.cpu_vs_cpu {
@@ -2223,13 +2292,17 @@ pub fn handle_input() -> Unit {
         self.setup_change(1)
       }
       if self.confirm_pressed() {
-        @ffi.host_sfx(h, "sfxConfirm")
-        self.start_match()
+        self.go()
       }
     }
+    Lobby => () // the host has its own screen up
     Results =>
       if @ffi.host_was_pressed(self.host, "KeyR") {
-        self.start_match() // rematch with the same settings
+        if self.is_online {
+          self.want_rematch()
+        } else {
+          self.start_match() // rematch with the same settings
+        }
       } else if self.confirm_pressed() {
         self.back_to_home()
       }
@@ -2249,6 +2322,7 @@ fn Game::handle_match_input(self : Game) -> Unit {
     if @ffi.host_was_pressed(h, "Escape") || @ffi.host_was_pressed(h, "KeyP") {
       self.paused = false
       @ffi.host_hide_pause(self.host)
+      self.tell("go", "", [])
     } else if @ffi.host_was_pressed(h, "KeyQ") {
       self.paused = false
       @ffi.host_hide_pause(self.host)
@@ -2260,7 +2334,11 @@ fn Game::handle_match_input(self : Game) -> Unit {
   if @ffi.host_was_pressed(h, "Escape") {
     self.paused = true
     @ffi.host_show_pause(self.host)
+    self.tell("pause", "", [])
     return
+  }
+  if self.stands_still() {
+    return // the other side has paused
   }
   // B (or the on-screen camera button) goes round the three views
   if @ffi.host_was_pressed(h, "KeyB") {
@@ -2278,6 +2356,9 @@ fn Game::handle_match_input(self : Game) -> Unit {
     return // the press is used up
   }
   if ms.point_state == PreServe && server(ms) == @rules.P {
+    if !self.may_toss() {
+      return
+    }
     // any shot-select key (Z/X/C/V) — or the mobile shot button — tosses
     match shot {
       Some(s) => self.start_toss(ms, stroke_to_serve(s))
@@ -2326,9 +2407,15 @@ pub fn replay_shown() -> Unit {
 // ---------------- fixed update ----------------
 
 ///|
+/// Paused, here or on the other side of an online match.
+fn Game::stands_still(self : Game) -> Bool {
+  self.paused || (self.online is Some(o) && (o.foe_paused || o.held))
+}
+
+///|
 pub fn fixed_update(dt : Double) -> Unit {
   let self = g()
-  if self.state != Match || self.paused {
+  if self.state != Match || self.stands_still() {
     return // physical pause: no simulation advance
   }
   let ms = match self.ms {
@@ -2336,11 +2423,23 @@ pub fn fixed_update(dt : Double) -> Unit {
     None => return
   }
   ms.time = ms.time + dt
+  match self.online {
+    Some(o) => {
+      self.online_hear(ms, o)
+      if self.state != Match {
+        return
+      }
+    }
+    None => ()
+  }
   let b = ms.ball
-  ms.was_active = b.active
-  ms.was_x = b.px
-  ms.was_y = b.py
-  ms.was_z = b.pz
+  let ball_due = self.ball_due(ms, dt)
+  if ball_due {
+    ms.was_active = b.active
+    ms.was_x = b.px
+    ms.was_y = b.py
+    ms.was_z = b.pz
+  }
 
   // oscillating serve power meter (human's serve only)
   if ms.point_state == Serving && server(ms) == @rules.P {
@@ -2416,7 +2515,9 @@ pub fn fixed_update(dt : Double) -> Unit {
 
   // CPU movement / brain. In practice the CPU only feeds and never rallies, so
   // its brain/contact are suppressed; it just stands after each feed.
-  if !is_practice_ms(ms) && ms.point_state == Rally && ms.rally_phase != Over {
+  if self.online is Some(o) {
+    self.foe_step(ms, o, dt)
+  } else if !is_practice_ms(ms) && ms.point_state == Rally && ms.rally_phase != Over {
     let mv = @ai.update_ai(
       ms.ai,
       {
@@ -2454,7 +2555,9 @@ pub fn fixed_update(dt : Double) -> Unit {
   } else {
     ms.cpu.update(dt, 0.0, 0.0)
   }
-  if (ms.point_state == PreServe || ms.point_state == Serving) && server(ms) == @rules.C {
+  if (ms.point_state == PreServe || ms.point_state == Serving) &&
+    server(ms) == @rules.C &&
+    self.online is None {
     ms.cpu.pos_z = -(@physics.court_half_len + 0.4)
     // a stroke feed comes from centre baseline; a serve feed from the serve stance
     ms.cpu.pos_x = match ms.practice {
@@ -2469,7 +2572,7 @@ pub fn fixed_update(dt : Double) -> Unit {
   }
 
   note_reach(ms)
-  if !is_practice_ms(ms) {
+  if !is_practice_ms(ms) && self.online is None {
     self.cpu_dive(ms, @rules.C, ms.ai) |> ignore
     match ms.ai_p {
       Some(a) => if self.cpu_vs_cpu { self.cpu_dive(ms, @rules.P, a) |> ignore }
@@ -2477,7 +2580,9 @@ pub fn fixed_update(dt : Double) -> Unit {
     }
   }
   self.dive_contact(ms, @rules.P)
-  self.dive_contact(ms, @rules.C)
+  if self.online is None {
+    self.dive_contact(ms, @rules.C)
+  }
 
   // swing contacts: human gets a forgiving timing window; CPU is exact.
   let ph = ms.human
@@ -2512,7 +2617,7 @@ pub fn fixed_update(dt : Double) -> Unit {
     }
   }
   let pc = ms.cpu
-  if !is_practice_ms(ms) && pc.swinging && !pc.contact_done && pc.swing_t >= swing_contact_t {
+  if !is_practice_ms(ms) && self.online is None && pc.swinging && !pc.contact_done && pc.swing_t >= swing_contact_t {
     pc.contact_done = true
     self.attempt_contact(
       ms, @rules.C, pc.pending_type, pc.pending_aim_x, pc.pending_aim_depth,
@@ -2521,6 +2626,10 @@ pub fn fixed_update(dt : Double) -> Unit {
       charge_cc=pc.pending_charge,
     )
     |> ignore
+  }
+
+  if self.online is Some(o) {
+    self.tell_place(ms, o, dt)
   }
 
   // state-specific
@@ -2545,7 +2654,9 @@ pub fn fixed_update(dt : Double) -> Unit {
             }
           }
         None =>
-          if server(ms) == @rules.C && ms.state_timer > @ai.serve_pause(ms.ai) {
+          if self.online is Some(_) {
+            () // the players serve when they like
+          } else if server(ms) == @rules.C && ms.state_timer > @ai.serve_pause(ms.ai) {
             let plan = @ai.choose_serve(
               ms.ai, ms.serve_number == 2, ms.court_side == Deuce, self.rng,
             )
@@ -2601,7 +2712,7 @@ pub fn fixed_update(dt : Double) -> Unit {
         @ffi.host_serve_anim(self.host, side_int(sv), false, "flat")
       }
     }
-    Rally => self.rally_step(ms, dt)
+    Rally => if ball_due { self.rally_step(ms, dt) }
     PointOver => self.point_over_step(ms, dt)
   }
 }
@@ -2745,7 +2856,11 @@ fn Game::point_over_step(self : Game, ms : MatchState, dt : Double) -> Unit {
         } else {
           "\{ms.m.games_c}-\{ms.m.games_p}"
         }
-        let diff_name = @ai.difficulties[self.sel_difficulty].name
+        let diff_name = if self.online is Some(_) {
+          "Online"
+        } else {
+          @ai.difficulties[self.sel_difficulty].name
+        }
         let stats_str = stats_string(ms)
         // snapshot before teardown_match destroys the MatchState (human
         // matches too — the human-mode golden reads it when a match ends
@@ -2791,7 +2906,7 @@ fn between(was : Double, now : Double, k : Double) -> Double {
 /// before frame_update. A paused picture stands still.
 pub fn set_blend(k : Double) -> Unit {
   let self = g()
-  if !self.paused {
+  if !self.stands_still() {
     self.blend = @vec.clampd(k, 0.0, 1.0)
   }
 }
@@ -2802,6 +2917,7 @@ pub fn frame_update(dt : Double) -> Unit {
   if self.state != Match && self.state != Results {
     return
   }
+  self.online_news()
   let ms = match self.ms {
     Some(ms) => ms
     None => return
@@ -2810,10 +2926,31 @@ pub fn frame_update(dt : Double) -> Unit {
   let b = ms.ball
   // push entity visuals once per render frame, where they are between the last two
   // steps: a frame that gets 2 steps and the next that gets 3 still move evenly
-  let k = if ms.was_active { self.blend } else { 1.0 }
+  let mut k = if ms.was_active { self.blend } else { 1.0 }
+  let mut off_x = 0.0
+  let mut off_y = 0.0
+  let mut off_z = 0.0
+  match self.online {
+    Some(o) => {
+      if ms.was_active && o.late(ms) {
+        k = @vec.dmin(1.0, o.share + o.rate * self.blend)
+      }
+      // a ball that was drawn elsewhere than it was hit goes over to its path
+      let left = @vec.clampd(1.0 - dt / ball_catch_up, 0.0, 1.0)
+      o.off_x = o.off_x * left
+      o.off_y = o.off_y * left
+      o.off_z = o.off_z * left
+      off_x = o.off_x
+      off_y = o.off_y
+      off_z = o.off_z
+    }
+    None => ()
+  }
   @ffi.host_set_ball(
     h, b.active,
-    between(ms.was_x, b.px, k), between(ms.was_y, b.py, k), between(ms.was_z, b.pz, k),
+    between(ms.was_x, b.px, k) + off_x,
+    between(ms.was_y, b.py, k) + off_y,
+    between(ms.was_z, b.pz, k) + off_z,
     b.sx, b.sy, b.sz,
   )
   for side, p in [ms.human, ms.cpu] {
@@ -2914,7 +3051,9 @@ pub fn get_time_scale(dt : Double) -> Double {
   let mut target = 1.0
   match self.ms {
     Some(ms) =>
+      // (not against a person, whose clock runs on)
       if @assist.assist_on() &&
+        self.online is None &&
         self.state == Match &&
         ms.point_state == Rally &&
         ms.last_hit_by == Some(@rules.C) {
@@ -2970,14 +3109,11 @@ pub fn menu_cmd(action : String, a : Int, b : Int) -> Unit {
           }
         // desktop: click an option chip to set row `a` to value `b` directly
         "set" => self.setup_set(a, b)
-        "go" => {
-          @ffi.host_sfx(self.host, "sfxConfirm")
-          self.start_match()
-        }
+        "go" => self.go()
         _ => ()
       }
     }
-    Match => ()
+    Match | Lobby => ()
   }
 }
 
@@ -3016,6 +3152,8 @@ pub fn game_init(host : @ffi.Host, seed : Int) -> Unit {
     sel_play: 1, // all-rounder
     sel_games: 6,
     is_practice: false,
+    is_online: false,
+    online: None,
     prac_feed: 0,
     prac_shot: 0,
     prac_depth: 2, // default to random depth

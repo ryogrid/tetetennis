@@ -16,9 +16,11 @@
     "autotune:match": "node scripts/autotune/run_match.mjs",
     "motion:check": "node scripts/motion-check.mjs",
     "sound:check": "node scripts/sound-check.mjs",
-    "presentation:check": "node scripts/presentation-check.mjs"
+    "presentation:check": "node scripts/presentation-check.mjs",
+    "online:check": "node scripts/online-check.mjs"
   },
   "dependencies": {
+    "convex": "^1.52.0",
     "three": "^0.165.0"
   },
   "devDependencies": {

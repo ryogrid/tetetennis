@@ -46,6 +46,7 @@ const MODE_OPTIONS = [
   { name: 'Match', desc: 'A scored singles match vs. the CPU. Win the set.' },
   { name: 'Practice', desc: 'The CPU feeds you balls on your terms. No score — just rally.' },
 ];
+const ONLINE_MODE = { name: 'Online', desc: 'A match against another person, who joins with a code.' };
 const FEED_OPTIONS = [
   { name: 'Stroke', desc: 'The CPU feeds groundstrokes from the baseline.' },
   { name: 'Serve', desc: 'The CPU serves to you; practice your return.' },
@@ -442,6 +443,10 @@ body.reduced-motion #bigmoment, body.reduced-motion #hawkeye,
 body.reduced-motion #scoreboard .sb-pop, body.reduced-motion #scoreboard .sb-flash {
   animation-duration:.001s !important;
 }
+/* what the other side of an online match is doing */
+#online-note { position:fixed; top:22%; left:50%; transform:translateX(-50%); z-index:65; display:none;
+  padding:10px 20px; border-radius:10px; background:rgba(8,12,24,.86); color:#fff; font:700 16px sans-serif;
+  max-width:88vw; text-align:center; pointer-events:none; }
 /* captions for audio-only events */
 #caption { position:fixed; bottom:54px; left:50%; transform:translateX(-50%); z-index:46;
   display:none; padding:4px 12px; border-radius:6px; background:rgba(0,0,0,.6); color:#eee;
@@ -508,7 +513,7 @@ body.reduced-motion #scoreboard .sb-pop, body.reduced-motion #scoreboard .sb-fla
 @media (pointer: coarse) { .ts-word { font-size:40px; } }
 `;
 
-export function createUI({ onVirtualKey, onMoveAxis, onSelectShot, settings, onSetting } = {}) {
+export function createUI({ onVirtualKey, onMoveAxis, onSelectShot, settings, onSetting, online = false } = {}) {
   const els = {};
   let bannerTimer = null;
   let toastTimer = null;
@@ -572,6 +577,8 @@ export function createUI({ onVirtualKey, onMoveAxis, onSelectShot, settings, onS
   els.arrival = div('arrival', hud);
   els.hawkeye = div('hawkeye', hud);
   els.caption = div('caption', hud);
+  els.onlineNote = div('online-note', document.body);
+  els.onlineNote.setAttribute('role', 'status');
   els.intro = div('intro', hud);
   els.toast = div('toast', hud);
   els.shotbar = div('shotbar', hud);
@@ -958,15 +965,17 @@ export function createUI({ onVirtualKey, onMoveAxis, onSelectShot, settings, onS
       `</div>`;
   }
 
-  function showSetup(isPractice, row, surface, difficulty, cpuStyle, gamesIdx, assist, hand, feed, shot, depth) {
+  function showSetup(mode, row, surface, difficulty, cpuStyle, gamesIdx, assist, hand, feed, shot, depth) {
     els.menu.style.display = 'flex';
     els.menu.dataset.screen = 'setup';
-    // Rows common to both modes come first in the same order (MODE, ASSIST, HAND) so
-    // toggling MATCH/PRACTICE doesn't move them; mode-specific rows
+    const isPractice = mode === 1;
+    const isOnline = mode === 2;
+    // Rows common to all modes come first in the same order (MODE, ASSIST, HAND) so
+    // going from one to another doesn't move them; mode-specific rows
     // follow. Indices must match the MoonBit setup_rows() order exactly.
     const rows = [
-      // MODE is always chips (binary, reads as a clear toggle on any device)
-      optRow('MODE', 0, row, MODE_OPTIONS, isPractice ? 1 : 0, true),
+      // MODE is always chips (reads as a clear choice on any device)
+      optRow('MODE', 0, row, online ? [...MODE_OPTIONS, ONLINE_MODE] : MODE_OPTIONS, mode, true),
       optRow('ASSIST', 1, row, ASSIST_OPTIONS, assist, isDesktop),
       optRow('HAND', 2, row, HAND_OPTIONS, hand, isDesktop),
     ];
@@ -976,6 +985,8 @@ export function createUI({ onVirtualKey, onMoveAxis, onSelectShot, settings, onS
       if (feed === 0) {
         rows.push(optRow('FEED DEPTH', 5, row, DEPTH_OPTIONS, depth, isDesktop));
       }
+    } else if (isOnline) {
+      rows.push(optRow('GAMES', 3, row, GAMES_OPTIONS, gamesIdx, isDesktop));
     } else {
       rows.push(optRow('DIFFICULTY', 3, row, DIFFICULTIES, difficulty, isDesktop));
       rows.push(optRow('CPU STYLE', 4, row, CPU_STYLES, cpuStyle, isDesktop));
@@ -992,7 +1003,7 @@ export function createUI({ onVirtualKey, onMoveAxis, onSelectShot, settings, onS
       `<div class="setup-wrap"><div class="setup">${rows.join('')}</div>` +
       courtPreview() +
       `</div>` +
-      `<div class="startbtn" data-cmd="go" data-arg="0">ENTER &rarr; START</div>` +
+      `<div class="startbtn" data-cmd="go" data-arg="0">ENTER &rarr; ${isOnline ? 'MAKE OR ENTER A CODE' : 'START'}</div>` +
       `<div class="hint">${nav}</div>`;
   }
 
@@ -1192,6 +1203,11 @@ export function createUI({ onVirtualKey, onMoveAxis, onSelectShot, settings, onS
   // Accessibility: reduced-motion toggle + brief captions for audio-only events,
   // and a one-time first-run onboarding card. (immersion 07 §7.2 / §7.4)
   function setReducedMotion(on) { document.body.classList.toggle('reduced-motion', !!on); }
+  /** A line about the other side of an online match, until it changes; '' = none. */
+  function onlineNote(text) {
+    els.onlineNote.textContent = text;
+    els.onlineNote.style.display = text ? 'block' : 'none';
+  }
   let captionTimer = null;
   function caption(text) {
     els.caption.textContent = text;
@@ -1418,7 +1434,7 @@ export function createUI({ onVirtualKey, onMoveAxis, onSelectShot, settings, onS
     setMenuTapHandler(fn) { menuTapHandler = fn; },
     showTitle,
     showSetup,
-    showPause, hidePause, isPaused,
+    showPause, hidePause, isPaused, onlineNote,
     showResults, hideMenu,
     showHUD, hideHUD, updateScore, practiceHud,
     banner, toast, contact, swung, flashShot, serveSpeedToast, serveInfo, setRecommendedShot,
