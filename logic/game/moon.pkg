@@ -19,6 +19,7 @@ options(
         "handle_input:handleInput",
         "fixed_update:fixedUpdate",
         "frame_update:frameUpdate",
+        "set_blend:setBlend",
         "get_time_scale:getTimeScale",
         "menu_cmd:menuCmd",
         "replay_shown:replayShown",

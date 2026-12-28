@@ -143,6 +143,9 @@ export function createPlayerRig({ side, color, reach, serveContactHeight, scene,
     });
   }
 
+  const aids = new THREE.Group(); // reach zone, hit-point rings, charge aura: no part of the player
+  root.add(aids);
+
   const p = {
     side,
     root,
@@ -171,7 +174,23 @@ export function createPlayerRig({ side, color, reach, serveContactHeight, scene,
     splitStep() { animator.splitStep(); },
     // between points: 'big' = both arms up, else a small fist pump
     celebrate(kind) { animator.celebrateNow(kind || 'point'); },
+    settle() { animator.settle(); },
     slide() { animator.slideNow(); },
+    // what the replay records, and how it is put back: [x, z] and 8 numbers per
+    // bone (position, quaternion, scale) from `at` on
+    bones: BONES.map((name) => animator.bones[name]),
+    playPose(x, z, rows, at) {
+      this.pos.x = x; this.pos.z = z;
+      root.position.set(x, 0, z);
+      for (const b of body.bones) {
+        b.position.fromArray(rows, at);
+        b.quaternion.fromArray(rows, at + 3);
+        b.scale.setScalar(rows[at + 7]);
+        at += 8;
+      }
+    },
+    // Television pictures show no playing aids.
+    setAids(on) { aids.visible = on; },
     // feet that came down in the last tick: [{ foot, jump, height }]
     get touchdowns() { return animator.state.touchdowns; },
 
@@ -211,8 +230,8 @@ export function createPlayerRig({ side, color, reach, serveContactHeight, scene,
     },
     hideAura() { if (this._aura) this._aura.visible = false; },
 
-    // Dim the body + racket to translucent (behind-player camera) so the
-    // incoming ball stays visible through the player; opaque in overhead view.
+    // Dim the body + racket to translucent (eye-level camera) so the
+    // incoming ball stays visible through the player; opaque in the other views.
     // Overlays (reach zone, hit-point rings) are untouched.
     setTransparent(on) {
       if (this._transparent === on) return;
@@ -247,10 +266,10 @@ export function createPlayerRig({ side, color, reach, serveContactHeight, scene,
     const circle = new THREE.Mesh(circGeo, circMat);
     circle.rotation.x = -Math.PI / 2;
     circle.position.y = 0.012;
-    root.add(circle);
+    aids.add(circle);
     p._reachMat = circMat;
     p._sphere = buildReachSphere(reach);
-    root.add(p._sphere);
+    aids.add(p._sphere);
 
     // Charge aura: an open, double-sided additive cylinder wrapping the torso.
     // Radius/height/opacity are driven by setAura; hidden at zero charge.
@@ -263,7 +282,7 @@ export function createPlayerRig({ side, color, reach, serveContactHeight, scene,
     );
     aura.position.y = metrics.auraHeight * 0.5;
     aura.visible = false;
-    root.add(aura);
+    aids.add(aura);
     p._aura = aura;
     p._auraMat = auraMat;
 
@@ -278,7 +297,7 @@ export function createPlayerRig({ side, color, reach, serveContactHeight, scene,
     for (const sx of [-1, 1]) {
       const hoop = new THREE.Mesh(new THREE.TorusGeometry(0.10, 0.02, 10, 28), hitMat);
       hoop.position.set(sx * metrics.sweetSpotX, metrics.sweetSpotY, 0);
-      root.add(hoop);
+      aids.add(hoop);
     }
   }
 

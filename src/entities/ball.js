@@ -133,6 +133,14 @@ export function createBallEntity(scene) {
     ballMaterial(),
   );
   mesh.castShadow = true;
+  // A dark edge for a ball that is up in front of the bright sky.
+  const edge = new THREE.Mesh(
+    new THREE.SphereGeometry(VISUAL_R * 1.5, 16, 10),
+    new THREE.MeshBasicMaterial({ color: 0x14304f, side: THREE.BackSide, transparent: true, depthWrite: false }),
+  );
+  edge.renderOrder = 2; // after the sky
+  edge.visible = false;
+  mesh.add(edge);
   scene.add(mesh);
 
   const blob = new THREE.Mesh(
@@ -349,6 +357,10 @@ export function createBallEntity(scene) {
       const d = camera.position.distanceTo(mesh.position);
       const wide = (VISUAL_R / (Math.tan((camera.fov * Math.PI) / 360) * d)) * viewHeight;
       mesh.scale.setScalar(Math.min(3, Math.max(1, px / wide)));
+      // seen against the sky from about the height of the camera on
+      const up = Math.min(1, Math.max(0, mesh.position.y - camera.position.y + 1));
+      edge.visible = mesh.visible && up > 0;
+      edge.material.opacity = up * 0.9;
     },
     // per-frame cosmetic advance: spin tumble + ring/sweet pulse
     tick(dt) {
@@ -541,6 +553,8 @@ export function createBallEntity(scene) {
       }
       mesh.geometry.dispose();
       mesh.material.dispose();
+      edge.geometry.dispose();
+      edge.material.dispose();
       blob.geometry.dispose();
       blob.material.dispose();
       ring.geometry.dispose();

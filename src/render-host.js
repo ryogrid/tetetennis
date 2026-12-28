@@ -7,10 +7,11 @@ import { buildCourt } from './court.js';
 import { createBallEntity } from './entities/ball.js';
 import { createHitEffect } from './entities/hit-effect.js';
 import { createPlayerRig } from './entities/player.js';
-import { CHARACTERS, reachRadius, serveContactHeight } from './characters.js';
+import { CHARACTERS, SHIRTS, reachRadius, serveContactHeight } from './characters.js';
 
 const ONLY_SURFACE_ID = 'hard';
 const ONLY_CHARACTER_INDEX = 4;
+const [MY_SHIRT, CPU_SHIRT] = SHIRTS.map((c) => parseInt(c.slice(1), 16));
 const REACH_IDLE = 0x3988ff; // blue
 const REACH_HOT = 0xff50a0;  // pink (ball in range)
 
@@ -20,6 +21,7 @@ export function createRenderHost(scene, audio = null) {
   let hitEffect = null;
   let reducedMotion = false;
   let crowdDetail = 0;
+  let landing = null; // where the ball in play will come down
   const players = [null, null]; // [human(side 0), cpu(side 1)]
   let surfaceId = 'hard';
 
@@ -53,7 +55,7 @@ export function createRenderHost(scene, audio = null) {
     const cChar = CHARACTERS[ONLY_CHARACTER_INDEX] || CHARACTERS[0];
     players[0] = createPlayerRig({
       side: 0,
-      color: pChar.color,
+      color: MY_SHIRT,
       reach: reachRadius(pChar.stats.REA),
       leftHanded,
       serveContactHeight: serveContactHeight(pChar.stats.REA),
@@ -61,7 +63,7 @@ export function createRenderHost(scene, audio = null) {
     });
     players[1] = createPlayerRig({
       side: 1,
-      color: cChar.color,
+      color: CPU_SHIRT,
       reach: reachRadius(cChar.stats.REA),
       serveContactHeight: serveContactHeight(cChar.stats.REA),
       scene,
@@ -104,8 +106,8 @@ export function createRenderHost(scene, audio = null) {
     setBall(active, px, py, pz, sx, sy, sz) {
       if (ball) ball.setBall(active, px, py, pz, sx, sy, sz);
     },
-    showLanding(x, z) { if (ball) ball.showLanding(x, z); },
-    hideLanding() { if (ball) ball.hideLanding(); },
+    showLanding(x, z) { landing = { x, z }; if (ball) ball.showLanding(x, z); },
+    hideLanding() { landing = null; if (ball) ball.hideLanding(); },
     setSweet(show, x, y, z, cdShow, cdFrac, cdGood) {
       if (ball) ball.setSweet(show, x, y, z, cdShow, cdFrac, cdGood);
     },
@@ -159,14 +161,16 @@ export function createRenderHost(scene, audio = null) {
       const p = players[side];
       if (p && p.celebrate) p.celebrate(kind);
     },
+    // both players are done with the last point
+    settle() { for (const p of players) if (p) p.settle(); },
     setReachColor(inReach, extra) {
       if (players[0]) players[0].setReachZoneColor(inReach ? REACH_HOT : REACH_IDLE, extra);
     },
     // charge aura on the human rig; frac in [0,1] scales its size/intensity.
     setAura(frac) { if (players[0]) players[0].setAura(frac); },
     hideAura() { if (players[0]) players[0].hideAura(); },
-    // dim the human rig to translucent (behind-player camera) so the ball stays
-    // visible through it; opaque again in overhead view.
+    // dim the human rig to translucent (eye-level camera) so the ball stays
+    // visible through it; opaque again in the other views.
     setHumanTransparent(on) {
       if (players[0]) players[0].setTransparent(on);
     },
@@ -175,16 +179,33 @@ export function createRenderHost(scene, audio = null) {
       if (show) { openCourt.position.x = x; openCourt.position.z = z; }
     },
 
-    // Hide the live on-court prediction markers during an instant replay; the
-    // sim re-drives them when it resumes. (immersion 04 §4.1)
-    setReplayMode(on) {
-      if (on && ball) {
+    // A television picture (replay, close-up) shows no playing aids. Only while
+    // the ball is dead: the logic sends its markers anew with the next stroke. (immersion 04 §4.1)
+    setCinematic(on) {
+      if (players[0]) players[0].setAids(!on);
+      if (!on) return;
+      if (players[0]) players[0].setTransparent(false);
+      if (ball) {
         ball.hideLanding();
         ball.hideTrail();
         ball.setSweet(false, 0, 0, 0, false, 0, false);
       }
-      if (on) openCourt.visible = false;
+      openCourt.visible = false;
     },
+
+    // One moment of a replay (see replay-buffer.js) and the time since the last one.
+    playRow(row, dt) {
+      if (!ball) return;
+      ball.setBall(row[0] > 0.5, row[1], row[2], row[3], row[4], row[5], row[6]);
+      const half = (row.length - 12) / 2;
+      players[0].playPose(row[7], row[8], row, 12);
+      players[1].playPose(row[9], row[10], row, 12 + half);
+      ball.tick(dt);
+      hitEffect.tick(dt);
+      court.userData.crowd.tick(dt, ball.state);
+    },
+    // the ball is about to be somewhere else: no streak across the court
+    breakStreak() { if (ball) ball.setBall(false, 0, 0, 0, 0, 0, 0); },
 
     // advance every rig's cosmetic pose/stride + the ball spin/pulse. main.js
     // calls this once per render frame, right before renderer.render.
@@ -234,6 +255,10 @@ export function createRenderHost(scene, audio = null) {
     },
     getBall() {
       return ball ? ball.state : { active: false, pos: { x: 0, y: 0, z: 0 } };
+    },
+    // Where the ball on its way to the human comes down, before it has.
+    getLanding() {
+      return landing && ball && ball.state.active && ball.state.pos.z < landing.z ? landing : null;
     },
     isActive() { return ball !== null; },
   };

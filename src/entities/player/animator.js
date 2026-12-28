@@ -78,6 +78,7 @@ export function createAnimator({ metrics: m, side, reach, serveContactHeight }) 
     root: [0, 0], // court position in player axes
     prev: null,
     vel: [0, 0],
+    slow: [0, 0], // the speed of a moment ago
     run: 0, // 0 standing .. 1 running
     face: 0, // body yaw into the run
     phase: 0, // run cycle
@@ -90,7 +91,8 @@ export function createAnimator({ metrics: m, side, reach, serveContactHeight }) 
     pose: null,
     lunge: [0, 0, 0], // step towards the ball: target, and what is applied
     shift: [0, 0, 0],
-    split: 0, celebrate: null, slide: 0,
+    split: 0, celebrate: null, wish: null, slide: 0,
+    lean: [0, 0], // how the body answers a change of speed: to the right, to the back
     gaze: [0, 0],
     ball: null, ballVel: null, hit: null, bounced: false, gazeHold: null,
     feet: null,
@@ -168,7 +170,7 @@ export function createAnimator({ metrics: m, side, reach, serveContactHeight }) 
     startFade(0.07);
     st.lunge = st.shift;
     st.swing = { mo, t: 0, first: true, tc, p0: Math.max(-1, ready), struck: false, ball: null, fh };
-    st.serve = null; st.waiting = 0; st.celebrate = null;
+    st.serve = null; st.waiting = 0; st.celebrate = null; st.wish = null;
     st.prep.p = -1;
   }
 
@@ -441,6 +443,19 @@ export function createAnimator({ metrics: m, side, reach, serveContactHeight }) 
       pose.pel[1] -= u * 0.12;
       pose.prot[1] -= u * 0.12;
     }
+    // the weight of the body: into a start, back and down into a stop, inwards
+    // into a turn. The strings have their own business during a stroke.
+    if (!s && !sv) {
+      const free = 1 - smooth(-0.7, 0, st.prep.p);
+      const [lx, lz] = st.lean;
+      const cy = Math.cos(st.face);
+      const sy = Math.sin(st.face);
+      const back = (lz * cy + lx * sy) * free; // seen from the turned pelvis
+      const side = (lx * cy - lz * sy) * free;
+      pose.prot = add(pose.prot, [0, -back * 0.24, side * 0.24]);
+      pose.crot = add(pose.crot, [0, -back * 0.1, side * 0.08]);
+      pose.pel[1] -= Math.max(0, back) * 0.07 + Math.abs(side) * 0.03;
+    }
     if (st.celebrate && !s && !sv) celebratePose(pose);
     return { pose, feet, shift, hand: ball ? hand : 0, contact: ball && hand > 0.98 };
   }
@@ -450,6 +465,17 @@ export function createAnimator({ metrics: m, side, reach, serveContactHeight }) 
     const w = smooth(0, 0.18, t) * (1 - smooth(1.3, 1.7, t));
     const pump = Math.abs(Math.sin(t * 7)) * 0.09;
     const big = kind === 'big';
+    if (kind === 'down') { // the point is lost: head and shoulders drop, the racket hangs
+      const d = smooth(0, 0.45, t) * (1 - smooth(1.6, 2.1, t));
+      const sag = Math.sin(t * 2.2) * 0.012;
+      const low = {
+        pel: [0.02, -0.05 + sag, 0.03], prot: [0, 0.1, 0.02], crot: [0.06, 0.34, 0.03],
+        lh: [-0.3, 0.74 + sag, -0.1], le: [-0.6, -0.2, 0.7], rh: [0.33, 0.72 + sag, -0.08],
+        rd: [0.12, -0.72, -0.62], rn: [-0.95, 0, 0], re: [0.6, -0.2, 0.75], grip: 0, lr: 0,
+      };
+      for (const ch of Object.keys(low)) pose[ch] = CHANNELS[ch] === 1 ? lerp(pose[ch], low[ch], d) : mix(pose[ch], low[ch], d);
+      return;
+    }
     const a = big ? {
       pel: [0, -0.03, 0], prot: [0.1, -0.08, 0], crot: [0.05, -0.16, 0],
       lh: [-0.36, 1.98 + pump, -0.12], le: [-0.8, 0.1, 0.4], rh: [0.36, 1.9 + pump, -0.1],
@@ -893,7 +919,8 @@ export function createAnimator({ metrics: m, side, reach, serveContactHeight }) 
   function solveHead(T, dt) {
     const base = add(T.chest, qRot(T.qChest, sub(bind.neck.p, bind.chest.p)));
     let at = null;
-    if (st.gazeHold) {
+    if (st.celebrate && st.celebrate.kind === 'down') at = [0.1, 0, -2.2];
+    else if (st.gazeHold) {
       at = toLocal(st.gazeHold.at);
       st.gazeHold.t -= dt;
       if (st.gazeHold.t <= 0) st.gazeHold = null;
@@ -928,7 +955,7 @@ export function createAnimator({ metrics: m, side, reach, serveContactHeight }) 
       st.serve = {
         t: 0, struck: false, ball: null, column: null, lastY: TOSS_FROM, mo: SERVES[kind] || SERVES.flat, was: null, blend: 1,
       };
-      st.swing = null; st.waiting = 0; st.celebrate = null; st.prep.p = -1;
+      st.swing = null; st.waiting = 0; st.celebrate = null; st.wish = null; st.prep.p = -1;
     },
     /** What the serve turned out to be; may differ from what the toss promised. */
     serveAs(kind) {
@@ -939,12 +966,19 @@ export function createAnimator({ metrics: m, side, reach, serveContactHeight }) 
     },
     /** Called with no toss running: the server settles into the serve stance. */
     awaitServe() {
+      this.settle();
       if (st.serve && !st.serve.struck) startFade(0.2);
       st.serve = null; st.swing = null;
       st.waiting = 1e-3;
     },
     splitStep() { if (!st.swing && !st.serve && !st.waiting) st.split = 0.42; },
-    celebrateNow(kind) { if (!st.swing && !st.serve) { st.celebrate = { t: 0, kind }; st.waiting = 0; } },
+    /** 'big', 'point' or, for the one who lost it, 'down'. A stroke still going on is finished first. */
+    celebrateNow(kind) { st.wish = { kind, wait: 0 }; },
+    /** The next point is being set up: whatever was felt about the last one is over. */
+    settle() {
+      if (st.celebrate) startFade(0.2);
+      st.celebrate = null; st.wish = null;
+    },
     slideNow() { if (!st.swing && !st.serve) st.slide = 0.5; },
 
     /** Advance by dt with the player at world (x, z) and the live ball, if any. */
@@ -955,13 +989,19 @@ export function createAnimator({ metrics: m, side, reach, serveContactHeight }) 
       const r = [x * flip, z * flip];
       if (!st.prev || Math.hypot(r[0] - st.prev[0], r[1] - st.prev[1]) > Math.max(0.6, 14 * dt)) {
         // first frame or a teleport between points
-        st.root = r; st.prev = r; st.vel = [0, 0];
+        st.root = r; st.prev = r; st.vel = [0, 0]; st.slow = [0, 0]; st.lean = [0, 0]; st.wish = null;
         resetFeet();
       }
       const raw = [(r[0] - st.prev[0]) / dt, (r[1] - st.prev[1]) / dt];
       const kv = follow(0.03, dt);
       st.vel[0] += (raw[0] - st.vel[0]) * kv;
       st.vel[1] += (raw[1] - st.vel[1]) * kv;
+      // change of speed, m/s in the last quarter of a second or so
+      for (const i of [0, 1]) {
+        st.slow[i] += (st.vel[i] - st.slow[i]) * follow(0.13, dt);
+        const want = clamp((st.vel[i] - st.slow[i]) / 5, -1, 1);
+        st.lean[i] += (want - st.lean[i]) * follow(0.05, dt);
+      }
       st.prev = r;
       st.root = r;
       const speed = Math.hypot(st.vel[0], st.vel[1]);
@@ -978,7 +1018,17 @@ export function createAnimator({ metrics: m, side, reach, serveContactHeight }) 
       if (st.split > 0) st.split = Math.max(0, st.split - dt);
       if (st.slide > 0) st.slide = Math.max(0, st.slide - dt);
       if (st.waiting > 0) st.waiting += dt;
-      if (st.celebrate && (st.celebrate.t += dt) > 1.7) st.celebrate = null;
+      if (st.celebrate && (st.celebrate.t += dt) > (st.celebrate.kind === 'down' ? 2.1 : 1.7)) st.celebrate = null;
+      if (st.wish) {
+        const hit = st.swing && st.swing.struck ? st.swing.t - st.swing.tc : st.serve && st.serve.struck ? st.serve.t - st.serve.t0 : -1;
+        const idle = !st.swing && !st.serve;
+        if (idle || hit > FOLLOW_T || (st.swing && !st.swing.struck && st.swing.t > CONTACT_T + FOLLOW_T)) {
+          if (!idle) { startFade(0.25); st.swing = null; st.serve = null; st.lunge = st.shift; }
+          st.celebrate = { t: 0, kind: st.wish.kind };
+          st.waiting = 0;
+          st.wish = null;
+        } else if ((st.wish.wait += dt) > 1.6) st.wish = null;
+      }
       if (st.serve) updateServe(dt);
       if (st.swing) updateSwing(dt);
       updatePrep(dt);

@@ -156,6 +156,24 @@ for (let c = 0; c < CHARACTERS.length; c++) {
   }
 }
 
+// between points: glad, very glad or beaten, also when asked in the middle of a stroke
+for (const kind of ['point', 'big', 'down']) {
+  for (const [name, at] of [['', 0], [' after a stroke', 0.25]]) {
+    const r = rig(4, 0);
+    let fired = 0;
+    let shown = 0;
+    run(`Ace ${kind}${name}`, r, {
+      from: -0.5, to: 3, ball: flight(spots.ideal, 0.0917),
+      event: (t, a) => {
+        if (fired === 0 && t >= 0) { fired = 1; if (at) a.startSwing('flat', true, ''); }
+        if (fired === 1 && t >= at) { fired = 2; a.celebrateNow(kind); }
+        if (a.state.celebrate) shown = Math.max(shown, a.state.celebrate.t);
+      },
+    });
+    if (shown < 1.5) problems.push(`Ace ${kind}${name}: not shown`);
+  }
+}
+
 const groups = new Map();
 for (const [label, w] of rows) {
   const key = label.replace(/^\S+ (cpu |you )?/, '').replace(/ (ideal|jammed|wide|low|high|early)$/, '');

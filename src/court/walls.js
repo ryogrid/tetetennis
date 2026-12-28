@@ -14,8 +14,8 @@ function wallTexture(name) {
   const x = c.getContext('2d');
   const m = W / (WALL.x * 2);
   const paint = x.createLinearGradient(0, 0, 0, H);
-  paint.addColorStop(0, '#174a7e');
-  paint.addColorStop(1, '#103760');
+  paint.addColorStop(0, '#1f5f9e');
+  paint.addColorStop(1, '#17497c');
   x.fillStyle = paint;
   x.fillRect(0, 0, W, H);
   for (let i = 1; i < 10; i++) { // seams between the panels, lit on one edge

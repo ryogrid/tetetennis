@@ -51,3 +51,7 @@ export function reachRadius(REA) {
 export function serveContactHeight(REA) {
   return 2.55 + 0.55 * REA / 100;
 }
+
+// What the two players on court wear, [human, CPU]: told apart at a glance, and
+// neither the ball's yellow nor the court's blue.
+export const SHIRTS = ['#2ecc71', '#d23c30'];

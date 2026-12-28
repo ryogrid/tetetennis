@@ -7,6 +7,7 @@
 //  - The three separate gauges (toss / timing / height) are unified behind a
 //    single name-keyed gauge(name, frac, lo, hi, good) / hideGauge(name).
 import { SURFACE_THEMES } from './court.js';
+import { SHIRTS } from './characters.js';
 
 // Difficulty display table (order: easy, normal, hard). From old ai.js.
 const DIFFICULTIES = [
@@ -71,9 +72,12 @@ const DEPTH_OPTIONS = [
 ];
 
 const css = `
+/* everything keeps clear of a phone's notch and rounded corners */
+#hud { inset: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px) env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px) !important; }
 #hud * { box-sizing: border-box; }
 .screen {
-  position: absolute; inset: 0; display: flex; flex-direction: column;
+  position: fixed; inset: 0; display: flex; flex-direction: column;
+  padding: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px) env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px);
   align-items: center; justify-content: center; gap: 24px;
   background: rgba(8, 8, 16, 0.88); pointer-events: auto;
 }
@@ -144,7 +148,7 @@ const css = `
 /* phones: compact both setup screens so everything (incl. START) fits with no
    vertical scroll, and let the character rows scroll horizontally if needed */
 @media (pointer: coarse) {
-  .screen { justify-content: flex-start; gap: 8px; padding: 10px 0; overflow-y: auto; }
+  .screen { justify-content: flex-start; gap: 8px; padding-top: calc(10px + env(safe-area-inset-top, 0px)); padding-bottom: calc(10px + env(safe-area-inset-bottom, 0px)); overflow-y: auto; }
   .title { font-size: 26px; letter-spacing: 2px; }
   .setup { gap: 6px; min-width: 0; width: 92vw; max-width: 460px; }
   .srow { padding: 6px 12px; }
@@ -173,13 +177,16 @@ const css = `
 }
 #scoreboard .row { display: flex; justify-content: space-between; gap: 14px; padding: 2px 0; }
 #scoreboard .serve { color: #e8f24b; }
+#scoreboard .shirt { display: inline-block; width: 9px; height: 9px; border-radius: 2px; margin-right: 7px; vertical-align: 1px; }
 #banner {
   position: absolute; top: 32%; left: 0; right: 0; text-align: center;
   font-size: 46px; font-weight: 800; letter-spacing: 6px; color: #fff;
   text-shadow: 0 2px 12px #000; opacity: 0; transition: opacity .15s;
 }
 #toast {
-  position: absolute; top: 14px; left: 0; right: 0; text-align: center;
+  position: absolute; top: 12px; left: 50%; transform: translateX(-50%); text-align: center;
+  width: max-content; max-width: 92vw; padding: 5px 16px 6px; border-radius: 12px;
+  background: rgba(10,10,18,.66); /* the sky behind it is bright */
   font-size: 20px; color: #e8f24b; opacity: 0; transition: opacity .3s;
 }
 #toast .note { display: block; margin-top: 2px; font-size: 15px; font-weight: 700; letter-spacing: 1px; color: #ffb454; }
@@ -195,15 +202,24 @@ const css = `
 #shotbar div.flash { background: #e8f24b; color: #111; }
 #shotbar div.recommend { border-color: #50e678; box-shadow: 0 0 8px rgba(80,230,120,.85); }
 #controls {
-  position: absolute; bottom: 44px; right: 14px; font-size: 12px; color: #888;
-  background: rgba(10,10,18,.7); padding: 8px 12px; border-radius: 6px; text-align: right;
+  position: absolute; bottom: 44px; right: 14px; font-size: 12px; line-height: 1.5; color: #b4b9c2;
+  background: rgba(10,10,18,.74); padding: 8px 12px; border-radius: 6px;
+  width: 33vw; max-width: 420px; /* beside the player, never over them */
+  transition: opacity .2s;
+}
+#controls b { color: #fff; }
+/* only between points: the court belongs to the ball while it is in play */
+body.in-play #controls, body.no-guide #controls { opacity: 0; }
+#guide-hint {
+  position: absolute; bottom: 14px; right: 96px; font-size: 11px; color: #cfe0ee;
+  background: rgba(14,22,36,.6); padding: 4px 8px; border-radius: 4px;
 }
 /* source-code link: sits just below the controls box, right-aligned so its
    text's right edge meets the controls box's right edge. Muted teal on a faint
    bluish panel so it reads as distinct from the (grey) instructions. */
 #src-link {
-  position: absolute; bottom: 14px; right: 6px; font-size: 11px; color: #6fb6cf;
-  background: rgba(14,22,36,.5); padding: 4px 8px; border-radius: 4px;
+  position: absolute; bottom: 14px; right: 6px; font-size: 11px; color: #8fd0e8;
+  background: rgba(14,22,36,.6); padding: 4px 8px; border-radius: 4px;
   text-decoration: none; pointer-events: auto; transition: color .2s; letter-spacing: .3px;
 }
 #src-link:hover { color: #aee6ff; }
@@ -268,6 +284,8 @@ body.touch-ui #hitquality { display: none; }
 }
 @media (orientation: portrait) {
   body.touch-ui #toast { top: 112px; }
+  body.touch-ui #powermeter { bottom: 55%; left: 50%; } /* the thumbs are below, the toss is above the head */
+  body.touch-ui #powermeter .pm-label { left: 50%; top: -20px; margin: 0; transform: translateX(-50%); }
   #tb-shottype { bottom: 208px; } /* the chips would lie over the stick */
   body.touch-ui #hawkeye { top: 220px; bottom: auto; zoom: .72; }
   body.touch-ui #minimap { top: 160px !important; height: 30vh; }
@@ -295,7 +313,7 @@ body.touch-ui #hitquality { display: none; }
   font-size: 11px; color: #aaa; letter-spacing: 1px; white-space: nowrap;
 }
 #powermeter {
-  position: absolute; bottom: 26%; left: 50%; transform: translateX(-50%);
+  position: absolute; bottom: 8px; left: 52%; transform: translateX(-50%); /* below the player's feet */
   width: 230px; height: 18px; display: none;
   background: rgba(10,10,18,.55); border: 1px solid rgba(255,255,255,.3);
   border-radius: 9px;
@@ -313,8 +331,8 @@ body.touch-ui #hitquality { display: none; }
 }
 #powermeter .pm-dot.good { background: #50e678; box-shadow: 0 0 12px #50e678; }
 #powermeter .pm-label {
-  position: absolute; top: -20px; left: 50%; transform: translateX(-50%);
-  font-size: 11px; color: #aaa; letter-spacing: 1px; white-space: nowrap;
+  position: absolute; left: 100%; top: 0; margin-left: 8px; line-height: 16px;
+  font-size: 11px; font-weight: 700; color: #fff; text-shadow: 0 1px 3px #000; letter-spacing: 1px; white-space: nowrap;
 }
 /* second row, below the fixed ⚙ gear + ⤓ CLIP buttons (both top:10, z-index:60)
    so the toolbar is no longer buried behind them; kept right-aligned to avoid
@@ -398,7 +416,7 @@ body.touch-ui #hitquality { display: none; }
   100% { opacity:0; transform:translateX(-50%) scale(1); }
 }
 /* Hawk-Eye close-call review inset (immersion 06 §6.6) */
-#hawkeye { position:fixed; bottom:12px; left:12px; z-index:45; display:none; width:140px;
+#hawkeye { position:absolute; top:124px; left:14px; z-index:45; display:none; width:140px;
   padding:8px; border-radius:8px; background:rgba(10,10,16,.9);
   border:1px solid rgba(255,255,255,.18); text-align:center; font:13px sans-serif;
   color:#dde; animation: heIn .35s ease; }
@@ -565,16 +583,61 @@ export function createUI({ onVirtualKey, onMoveAxis, onSelectShot, settings, onS
     '<div class="hq-bar"><i class="hq-fill"></i></div>';
   els.hqNum = els.hitquality.querySelector('.hq-num');
   els.hqFill = els.hitquality.querySelector('.hq-fill');
-  els.shotbar.innerHTML =
-    '<div id="sb-flat">Z Flat</div><div id="sb-topspin">X Topspin</div>' +
-    '<div id="sb-slice">C Slice</div><div id="sb-drop">V Drop</div>' +
-    '<div id="sb-lob">S Lob</div>';
-  els.controls.innerHTML =
-    'Move: Arrow keys<br>Shots: <b>hold</b> Z/X/C/V/S to charge, <b>release</b> to hit ' +
-    '(Z flat &middot; X topspin &middot; C slice &middot; V drop &middot; S lob)<br>' +
-    'Release in the sweet spot for a Perfect Hit; longer charge = more power (a higher, deeper lob)<br>' +
-    'Serve: Z/X/C/V to toss, then Z/X/C/V again when the power meter is in the green band<br>' +
-    'Aim: hold a direction at the moment you release';
+  els.guideHint = div('guide-hint', hud);
+  // The shot bar and the guide speak of the device in use: keys or a gamepad.
+  const SHOT_NAMES = { flat: 'Flat', topspin: 'Topspin', slice: 'Slice', drop: 'Drop', lob: 'Lob' };
+  const KEYS = { flat: 'Z', topspin: 'X', slice: 'C', drop: 'V', lob: 'S' };
+  const PAD_BUTTONS = { flat: 'A', topspin: 'B', slice: 'X', drop: 'RB', lob: 'Y' };
+  let padMode = null;
+  /** Returns whether a gamepad was in use until now. */
+  function setPad(on) {
+    const was = !!padMode;
+    if (on === padMode) return was;
+    padMode = on;
+    const b = on ? PAD_BUTTONS : KEYS;
+    for (const [type, name] of Object.entries(SHOT_NAMES)) {
+      const id = `sb-${type}`;
+      const el = document.getElementById(id) || div(id, els.shotbar);
+      el.textContent = `${b[type]} ${name}`;
+    }
+    els.controls.innerHTML =
+      `<b>Move</b>: ${on ? 'left stick or cross' : 'arrow keys'}<br>` +
+      `<b>Hit</b>: hold a shot ${on ? 'button' : 'key'}, release when the ball is beside you. Holding longer adds pace<br>` +
+      `<b>Aim</b>: push ${on ? 'the stick' : 'an arrow key'} the way the ball should go as you release<br>` +
+      `<b>Serve</b>: press ${b.flat}, ${b.topspin} or ${b.slice} to toss, again when the meter is green<br>` +
+      `<b>View</b>: ${on ? 'Back' : 'B'} &middot; <b>Pause</b>: ${on ? 'Start' : 'Esc'}` +
+      (on ? '' : ' &middot; <b>Hide this</b>: H');
+    els.guideHint.textContent = 'H: keys';
+    applyGuide();
+    return was;
+  }
+
+  // The guide is there until the first game is over, then on demand.
+  const GUIDE = 'keyGuide';
+  let guideOn = true;
+  let guideChosen = false; // by the player, with H: it stays that way
+  try {
+    guideOn = localStorage.getItem(GUIDE) !== 'off';
+    guideChosen = localStorage.getItem(GUIDE) === 'on';
+  } catch { /* ignore */ }
+  function applyGuide() {
+    document.body.classList.toggle('no-guide', !guideOn);
+    els.guideHint.style.display = hudShown && !touchVisible && !padMode && !guideOn ? 'block' : 'none';
+  }
+  function setGuide(on) {
+    guideOn = on;
+    try { localStorage.setItem(GUIDE, on ? 'on' : 'off'); } catch { /* ignore */ }
+    applyGuide();
+  }
+  window.addEventListener('keydown', (e) => {
+    if (e.code === 'KeyH' && !e.repeat && hudShown && !touchVisible) { guideChosen = !guideOn; setGuide(!guideOn); }
+  });
+  let inPlay = false;
+  function setInPlay(on) {
+    if (on === inPlay) return;
+    inPlay = on;
+    document.body.classList.toggle('in-play', on);
+  }
 
   // ---------- immersion / presentation settings panel (immersion 07 §7.1) ----------
   // A gear button + overlay that is the single home for every immersion toggle.
@@ -586,14 +649,14 @@ export function createUI({ onVirtualKey, onMoveAxis, onSelectShot, settings, onS
     gear.id = 'imm-gear';
     gear.textContent = '⚙';
     gear.title = 'Immersion settings';
-    gear.style.cssText = 'position:fixed;top:10px;right:10px;z-index:60;width:38px;'
+    gear.style.cssText = 'position:fixed;top:calc(10px + env(safe-area-inset-top, 0px));right:calc(10px + env(safe-area-inset-right, 0px));z-index:60;width:38px;'
       + 'height:38px;border-radius:8px;background:rgba(18,18,26,.72);color:#cfe;'
       + 'border:1px solid rgba(255,255,255,.22);font-size:19px;cursor:pointer';
     document.body.appendChild(gear);
 
     const panel = document.createElement('div');
     panel.id = 'imm-panel';
-    panel.style.cssText = 'position:fixed;top:56px;right:10px;z-index:60;display:none;'
+    panel.style.cssText = 'position:fixed;top:calc(56px + env(safe-area-inset-top, 0px));right:calc(10px + env(safe-area-inset-right, 0px));z-index:60;display:none;'
       + 'width:236px;padding:12px 14px;border-radius:10px;background:rgba(13,13,20,.93);'
       + 'color:#e8eef2;border:1px solid rgba(255,255,255,.18);'
       + 'box-shadow:0 6px 24px rgba(0,0,0,.5);font:13px sans-serif';
@@ -606,9 +669,9 @@ export function createUI({ onVirtualKey, onMoveAxis, onSelectShot, settings, onS
       { key: 'footsteps', label: 'Footsteps', opts: [[true, 'On'], [false, 'Off']] },
       { key: 'haptics', label: 'Haptics', opts: [[true, 'On'], [false, 'Off']] },
       { key: 'replays', label: 'Replays', opts: [[true, 'On'], [false, 'Off']] },
+      { key: 'closeUps', label: 'Close-ups', opts: [[true, 'On'], [false, 'Off']] },
       { key: 'reducedMotion', label: 'Reduced motion', opts: [[false, 'Off'], [true, 'On']] },
       { key: 'captions', label: 'Captions', opts: [[false, 'Off'], [true, 'On']] },
-      { key: 'broadcast', label: 'Broadcast cam', opts: [[false, 'Off'], [true, 'On']] },
       { key: 'detail', label: 'Detail', opts: [['auto', 'Auto'], ['high', 'High'], ['low', 'Low']] },
       { key: 'postfx', label: 'Bloom (HQ)', opts: [[false, 'Off'], [true, 'On']] },
     ];
@@ -784,7 +847,7 @@ export function createUI({ onVirtualKey, onMoveAxis, onSelectShot, settings, onS
   els.tcBar = div('tc-bar', hud);
   const cam = document.createElement('button');
   cam.id = 'tc-cam';
-  cam.title = 'Toggle camera view (B)';
+  cam.title = 'Next view: court, high, eye level (B)';
   cam.innerHTML = '<span class="tc-ico">&#127909;</span><span class="tc-cap">VIEW</span>'; // 🎥
   els.cam = cam;
   const toggle = document.createElement('button');
@@ -799,6 +862,7 @@ export function createUI({ onVirtualKey, onMoveAxis, onSelectShot, settings, onS
   touchVisible = stored !== null
     ? stored === 'on'
     : window.matchMedia('(pointer: coarse)').matches;
+  setPad(false);
   maybeShowIntro(); // its words depend on the controls in use
 
   function applyTouchVisibility() {
@@ -808,6 +872,7 @@ export function createUI({ onVirtualKey, onMoveAxis, onSelectShot, settings, onS
     // keyboard-oriented HUD boxes collide with the touch buttons; swap them
     els.shotbar.style.display = hudShown && !touchVisible ? 'flex' : 'none';
     els.controls.style.display = hudShown && !touchVisible ? 'block' : 'none';
+    applyGuide();
     if (els.tcToggle) els.tcToggle.innerHTML = touchVisible ? '&#9000;' : '&#127918;';
   }
 
@@ -1065,10 +1130,11 @@ export function createUI({ onVirtualKey, onMoveAxis, onSelectShot, settings, onS
     const [pp, pc, tb] = splitPair(points);
     els.scoreboard.innerHTML =
       `<div class="sb-head"><span>GMS</span><span>PTS</span></div>` +
-      `<div class="row"><b>${p}</b><span><i class="sb-g">${gp}</i><i class="sb-p">${pp}</i></span></div>` +
-      `<div class="row"><b>${c}</b><span><i class="sb-g">${gc}</i><i class="sb-p">${pc}</i></span></div>` +
+      `<div class="row"><b><i class="shirt" style="background:${SHIRTS[0]}"></i>${p}</b><span><i class="sb-g">${gp}</i><i class="sb-p">${pp}</i></span></div>` +
+      `<div class="row"><b><i class="shirt" style="background:${SHIRTS[1]}"></i>${c}</b><span><i class="sb-g">${gc}</i><i class="sb-p">${pc}</i></span></div>` +
       (serveNo === 2 ? '<div class="row" style="color:#e8a04b;font-size:12px">2nd serve</div>' : '') +
       (tb === 'TB' ? '<div class="row" style="color:#e8f24b;font-size:12px">Tiebreak</div>' : '');
+    if (prevScore.shown && (gp !== prevScore.gp || gc !== prevScore.gc) && guideOn && !guideChosen) setGuide(false);
     // broadcast feel: pop the changed point, flash a won game
     if (prevScore.shown) {
       const gEls = els.scoreboard.querySelectorAll('.sb-g');
@@ -1113,6 +1179,16 @@ export function createUI({ onVirtualKey, onMoveAxis, onSelectShot, settings, onS
     if (captionTimer) clearTimeout(captionTimer);
     captionTimer = setTimeout(() => { els.caption.style.display = 'none'; }, 1400);
   }
+  let closeIntro = () => {};
+  /** What is asking for input: 'intro', a menu ('title' | 'setup' | 'pause' | 'results'), or '' in play. */
+  function screen() {
+    if (els.intro.style.display === 'flex') return 'intro';
+    return els.menu.style.display !== 'none' ? els.menu.dataset.screen || '' : '';
+  }
+  function pressQuit() {
+    const qb = document.getElementById('quit-btn');
+    if (qb) qb.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
+  }
   function maybeShowIntro() {
     let seen = false;
     try { seen = localStorage.getItem('seenIntro') === '1'; } catch { /* ignore */ }
@@ -1123,10 +1199,12 @@ export function createUI({ onVirtualKey, onMoveAxis, onSelectShot, settings, onS
         + '<p>Keep the stick pushed when you release: that is where the ball goes.</p>'
         : '<p>Arrow keys to move. Hold Z / X / C / V to charge a shot, release to hit.</p>'
         + '<p>Hold an arrow key when you release: that is where the ball goes.</p>')
+      + '<p>A gamepad works too.</p>'
       + '<p>Tap ⚙ (top-right) for immersion settings, ⤓ CLIP to save a highlight.</p>'
       + '<button id="intro-ok">Got it</button></div>';
     els.intro.style.display = 'flex';
     const dismiss = () => {
+      closeIntro = () => {};
       els.intro.style.display = 'none';
       els.intro.onclick = null;
       window.removeEventListener('keydown', onKey, true);
@@ -1136,6 +1214,7 @@ export function createUI({ onVirtualKey, onMoveAxis, onSelectShot, settings, onS
     // dismiss on the button, on clicking anywhere in the overlay, or any key
     els.intro.querySelector('#intro-ok').onclick = (e) => { e.stopPropagation(); dismiss(); };
     els.intro.onclick = dismiss;
+    closeIntro = dismiss;
     window.addEventListener('keydown', onKey, true);
   }
 
@@ -1329,5 +1408,6 @@ export function createUI({ onVirtualKey, onMoveAxis, onSelectShot, settings, onS
     moveHint, hideMoveHint,
     pointSituation, getSituation, hawkEye,
     setReducedMotion, caption,
+    setPad, setInPlay, isInPlay: () => inPlay, screen, pressQuit, closeIntro: () => closeIntro(),
   };
 }

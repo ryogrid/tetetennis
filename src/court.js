@@ -5,6 +5,7 @@
 import * as THREE from 'three';
 import { buildCrowd } from './court/crowd.js';
 import { buildNet } from './court/net.js';
+import { buildSky } from './court/sky.js';
 import { buildSurface } from './court/surface.js';
 import { buildWalls } from './court/walls.js';
 
@@ -44,21 +45,28 @@ export function buildCourt(surfaceId) {
   return g;
 }
 
-// Lighting / atmosphere presets. `day` keeps the original look exactly; `dusk`
-// and `night` (floodlit) are selectable moods. (immersion 05 §5.6)
+// Lighting / atmosphere presets: a sunny day, dusk, and night under floodlights.
+// `sky` is what buildSky paints. (immersion 05 §5.6)
 export const LIGHT_MOODS = {
   day: {
-    sun: 0xffffff, sunI: 1.1, sunPos: [12, 22, 8],
-    amb: 0xffffff, ambI: 0.55, bg: 0x0d0d14, fog: 0x0d0d14,
+    sun: 0xfff4e0, sunI: 2.0, sunPos: [12, 22, 8],
+    above: 0xd8e9ff, below: 0x93a4b4, ambI: 1.35,
+    sky: { // from the horizon up
+      blue: [0xc3def3, 0x8cc0ea, 0x559ce0, 0x2b6cc0], glow: 0xffffff, clouds: 0.5, cloud: 0xffffff, cloudShade: 0xb9c9da,
+    },
   },
   dusk: {
-    sun: 0xffc89a, sunI: 0.85, sunPos: [16, 14, 6],
-    amb: 0xffd0b0, ambI: 0.42, bg: 0x1b1018, fog: 0x241420,
+    sun: 0xffc48c, sunI: 1.25, sunPos: [16, 14, 6],
+    above: 0xe0c4d0, below: 0x9a7a70, ambI: 1.0,
+    sky: {
+      blue: [0xf2b27a, 0xd98a72, 0x7a5f86, 0x2a3260], glow: 0xffd8a0, clouds: 0.6, cloud: 0xf4b894, cloudShade: 0x6a4a62,
+    },
   },
   night: {
-    // cool, bright floodlight from high up + low cool ambient → stadium-at-night
+    // cool, bright floodlight from high up, little light from the sky
     sun: 0xdfe8ff, sunI: 1.35, sunPos: [10, 28, 10],
-    amb: 0x9fb0d8, ambI: 0.38, bg: 0x05060d, fog: 0x070912,
+    above: 0x9fb0d8, below: 0x9fb0d8, ambI: 0.38,
+    sky: { blue: [0x1a2340, 0x121a33, 0x0b1124, 0x04060f], glow: 0x1a2340, clouds: 0, cloud: 0, cloudShade: 0 },
   },
 };
 
@@ -72,24 +80,23 @@ export function buildLights(scene, mood = 'day') {
   sun.shadow.camera.bottom = -20;
   sun.shadow.camera.far = 60;
   scene.add(sun);
-  const amb = new THREE.AmbientLight(0xffffff, 0.55);
+  const amb = new THREE.HemisphereLight(0xffffff, 0xffffff, 0.55);
   scene.add(amb);
+  const sky = buildSky();
+  scene.add(sky.mesh);
+  scene.background = new THREE.Color();
 
   function setMood(name) {
     const m = LIGHT_MOODS[name] || LIGHT_MOODS.day;
     sun.color.setHex(m.sun);
     sun.intensity = m.sunI;
     sun.position.set(m.sunPos[0], m.sunPos[1], m.sunPos[2]);
-    amb.color.setHex(m.amb);
+    amb.color.setHex(m.above);
+    amb.groundColor.setHex(m.below);
     amb.intensity = m.ambI;
-    if (scene.background instanceof THREE.Color) scene.background.setHex(m.bg);
-    else scene.background = new THREE.Color(m.bg);
-    if (scene.fog) { scene.fog.color.setHex(m.fog); }
-    else scene.fog = new THREE.Fog(m.fog, 45, 120);
+    scene.background.setHex(m.sky.blue[0]); // below the dome
+    sky.setLook(m.sky, m.sunPos);
   }
-
-  scene.fog = new THREE.Fog(0x0d0d14, 45, 120);
-  scene.background = new THREE.Color(0x0d0d14);
   setMood(mood);
   return { setMood };
 }
