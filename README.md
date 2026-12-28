@@ -66,7 +66,7 @@ The home screen offers two modes:
 |---|---|
 | Move | Arrow keys — you strafe facing forward; diagonals combine (e.g. up+left). You start and stop at once |
 | Stroke | Press Z/J (flat), X/K (topspin), C/L (slice), V (drop), S (lob) to hit — **no charge needed for a solid shot**. **Hold** to charge for extra pace (a bonus on top), and release in the sweet spot for a **Perfect Hit**. Longer charge = more power with no downside |
-| Dive | A tap on a stroke at full run while the **dashed ring** shows. Also works by letting go of a loaded stroke within a moment of running |
+| Dive | Press a stroke **while running** at a ball that is out of reach, at any moment of the last half second. A ball that an ordinary stroke gets is hit as usual |
 | Serve | Space to toss, then Z/X/C (flat / kick / slice) when the **power meter** is in the green band; overpowering it is fast but wild |
 | Aim | hold a direction **at the moment you release** — works for strokes and serves (left/right = sides, up = deep, down = short) |
 | Camera | **B** goes round three views: **court** (behind and above you, like television; default), **high** (bird's-eye) and **eye level**. The choice is remembered |
@@ -129,8 +129,8 @@ with both hands):
 - **Contact note** — after your stroke the top line shows the shot and its pace, and under it
   what cost you most: `EARLY`, `LATE`, `STRETCHED`, `HIGH`, `LOW`, `FAST BALL`, `FRAME` or
   `HELD TOO LONG`. A swing at nothing shows `MISS` with the reason.
-- **Dashed ring** (with a short rising sound) — running on will not get you to this ball, but a **dive** will: dim =
-  in a moment, bright = now. A tap in the dim ring dives as soon as it is possible. What comes back is a floating
+- **Dashed ring** (with a short rising sound) — however well you run, you will not get to this ball, but a **dive** will:
+  press a stroke while it shows. You take the last steps and dive by yourself. What comes back is a floating
   slice (or a lob, with LOB chosen), and then you lie on the ground for a good second. The CPU dives by the same rules.
 - **Between points** — a shot key, Enter or SHOT goes on to the next point, and skips a replay.
 - **Open-court highlight** — a translucent patch marks the side the CPU has

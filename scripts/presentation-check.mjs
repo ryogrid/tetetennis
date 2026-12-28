@@ -151,56 +151,91 @@ function check(ok, what) {
   for (const junk of ['9,0,1', '2,0', 'abc', '2,0,1,1', '-1,0,1']) check(started(junk) === usual, `"${junk}" is ignored`);
 }
 
-// --- a tap while the ring is bright is a dive -------------------------------------
+// --- diving is within a person's reach ---------------------------------------------
+// The ring stays long enough to react to it, a tap at any moment of it is a dive, and so
+// is a tap in the last half second for a ball that is well outside the circle.
 {
   const logic = await import('../_build/js/release/build/logic/game/game.js');
-  const HOLD = 5; // frames: a quick tap
-  let bright = 0;
-  let dives = 0;
-  for (let seed = 1; seed <= 6; seed++) {
-    const host = makeHost({});
-    let ball = null;
-    let was = null;
-    let me = [0, 12];
-    let cue = 0;
-    let held = '';
-    let mx = 0;
-    let waiting = -1; // frames since the tap
-    let tick = 0;
-    let press = 0; // frames that the finger is still down
-    host.render = new Proxy({}, {
-      get: (_, k) => (k === 'setBall' ? (a, x, y, z) => { ball = a ? [x, y, z] : null; }
-        : k === 'setPlayer' ? (side, x, z) => { if (side === 0) me = [x, z]; } : () => 0),
-    });
-    host.input = { ...host.input, moveX: () => mx, moveZ: () => 0, shotHeld: () => held, shotKey: () => (tick % 53 === 0 ? 'flat' : '') };
-    host.diveCue = (level) => { cue = level; };
-    host.dive = (side) => { if (side === 0 && waiting >= 0) { dives++; waiting = -1; } };
-    logic.init(host, 900 + seed);
-    logic.resetParams();
-    logic.setMatchPolicy(0, 0, 0, 1); // the CPU serves
-    logic.menuCmd('play', 0, 0); logic.menuCmd('set', 3, 2); logic.menuCmd('go', 0, 0);
-    for (let i = 0; i < 60 * 150; i++) {
-      tick++;
-      logic.handleInput();
-      for (let k = 0; k < 4; k++) logic.fixedUpdate(1 / 240);
-      logic.frameUpdate(1 / 60);
-      if (waiting >= 0 && ++waiting > 25) waiting = -1;
-      const vz = ball && was ? (ball[2] - was[2]) * 60 : 0;
-      const vx = ball && was ? (ball[0] - was[0]) * 60 : 0;
-      was = ball;
-      mx = 0;
-      if (press > 0) {
-        if (--press === 0) { held = ''; continue; }
-        if (waiting < 0) continue; // loading a stroke
+  const TAP = 5; // frames that a finger stays down
+  // `react`: frames from the ring to the tap; null = never mind the ring, tap some time
+  // before the ball is there
+  const play = (react, seeds) => {
+    const taps = []; // { dived, gone: out or bounced twice before that }
+    const rings = []; // for the ones that were left alone: how long they showed (s)
+    for (let seed = 1; seed <= seeds; seed++) {
+      const host = makeHost({});
+      let ball = null;
+      let was = null;
+      let me = [0, 12];
+      let cue = 0;
+      let cueAt = 0;
+      let held = '';
+      let press = 0;
+      let mx = 0;
+      let mine = null; // the tap for the ball in play
+      let landed = false; // that ball has bounced
+      let falling = false;
+      let hits = 0;
+      let tick = 0;
+      let when = 0.3;
+      host.render = new Proxy({}, {
+        get: (_, k) => (k === 'setBall' ? (a, x, y, z) => { ball = a ? [x, y, z] : null; }
+          : k === 'setPlayer' ? (side, x, z) => { if (side === 0) me = [x, z]; } : () => 0),
+      });
+      host.audio = new Proxy({}, { get: (_, k) => (k === 'sfxHit' ? () => { mine = null; landed = false; hits++; when = 0.2 + ((hits * 37) % 30) / 100; } : () => 0) });
+      host.input = { ...host.input, moveX: () => mx, moveZ: () => 0, shotHeld: () => held, shotKey: () => (tick % 53 === 0 ? 'flat' : '') };
+      host.diveCue = (level) => { if (level && !cue) cueAt = tick; if (!level && cue && !mine) rings.push((tick - cueAt) / 60); cue = level; };
+      host.dive = (side) => { if (side === 0 && mine) mine.dived = true; };
+      logic.init(host, 900 + seed);
+      logic.resetParams();
+      logic.setMatchPolicy(0, 0, 0, 1); // the CPU serves
+      logic.menuCmd('play', 0, 0); logic.menuCmd('set', 3, 2); logic.menuCmd('go', 0, 0);
+      for (let i = 0; i < 60 * 150; i++) {
+        tick++;
+        logic.handleInput();
+        for (let k = 0; k < 4; k++) logic.fixedUpdate(1 / 240);
+        logic.frameUpdate(1 / 60);
+        const vz = ball && was ? (ball[2] - was[2]) * 60 : 0;
+        const vx = ball && was ? (ball[0] - was[0]) * 60 : 0;
+        mx = 0;
+        if (!ball) { was = null; mine = null; hits = 0; held = ''; press = 0; continue; }
+        if (press > 0 && --press === 0) held = '';
+        const vy = was ? ball[1] - was[1] : 0;
+        const bounced = falling && vy > 0 && ball[2] > 0 && ball[1] < 0.7;
+        falling = vy < 0;
+        if (!landed && bounced) {
+          landed = true;
+          // going out: rightly left alone
+          if (mine && (Math.abs(ball[0]) > 4.1 || ball[2] > 11.8)) mine.gone = true;
+        } else if (bounced && mine) mine.gone = true;
+        was = ball;
+        if (vz < 3 || press > 0) continue;
+        const left = (me[1] - 0.3 - ball[2]) / vz;
+        const off = ball[0] + vx * left - me[0];
+        // a late start, and a moment's hesitation now and then, as people do
+        if (left < 0.6 && left > 0 && tick % 23 > 2) mx = Math.sign(off);
+        if (mine || !mx) continue;
+        const far = Math.abs(off) - 2.3; // outside the circle
+        const now = react === null ? hits > 1 && left < when && left > 0.15 && far > 0.9 && far < 1 + 2 * left
+          : cue === 2 && tick - cueAt >= react;
+        if (now) { mine = { dived: false, gone: false }; taps.push(mine); held = 'topspin'; press = TAP; } else if (!cue && left < 0.15) { held = 'topspin'; press = 1; }
       }
-      if (vz < 3) continue;
-      const left = (me[1] - 0.3 - ball[2]) / vz;
-      if (left < 0.55 && left > 0) mx = Math.sign(ball[0] + vx * left - 0.6 - me[0]); // a late start
-      if (cue === 2 && waiting < 0 && !held) { held = 'topspin'; press = HOLD; waiting = 0; bright++; } else if (press === 0 && cue === 0 && left > 0 && left < 0.17) { held = 'topspin'; press = 1; }
     }
+    const fair = taps.filter((t) => t.dived || !t.gone);
+    return { taps: fair.length, dives: fair.filter((t) => t.dived).length, rings };
+  };
+  const alone = play(1e9, 10).rings;
+  const short = alone.filter((d) => d < 0.25).length;
+  console.log(`${alone.length} rings left alone, ${short} of them too short to react to`);
+  check(alone.length > 0 && short <= alone.length / 3, 'the ring stays long enough');
+  for (const react of [0, 9, 15]) {
+    const { taps, dives } = play(react, 10);
+    console.log(`tap ${Math.round(react * 1000 / 60)} ms after the ring appears: ${dives} dives from ${taps} taps`);
+    check(taps >= 3 && dives === taps, 'every tap while the ring shows is a dive');
   }
-  console.log(`${dives} dives from ${bright} taps while the ring was bright`);
-  check(bright >= 5 && dives === bright, 'every tap in the bright ring is a dive');
+  const any = play(null, 6);
+  console.log(`tap 0.2-0.5 s before a ball well outside the circle: ${any.dives} dives from ${any.taps} taps`);
+  check(any.taps >= 20 && any.dives >= any.taps * 0.8, 'the moment of the tap does not matter');
 }
 
 if (failed) { console.error(`${failed} of ${run} failed`); process.exit(1); }

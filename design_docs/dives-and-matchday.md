@@ -99,6 +99,8 @@ The knobs, in this order: longest flight, time on the ground, quality.
 
 The tuning parameter `dives` switches it: 0 off (reports byte-identical to master), 1 human only, 2 CPU only, 3 both (default).
 
+*(What starts a dive and when the ring shows was changed after the first day of play: see §12.)*
+
 ## 4. M1. People on the court
 
 - **An umpire** on a high chair beside the net, two benches with bags, **four ball kids**: two crouching at the net, two in the far corners.
@@ -199,3 +201,35 @@ the dim ring is forgotten if running on gets there after all.
 Only the ratio means anything; no real device was measured.
 
 **Not checked**: how a dive feels to a human player; the new sounds by ear; a real phone or gamepad.
+
+## 12. After the first day of play: the ring and the moment of the press
+
+The owner played it and reported two things: the ring and its sound also appear for balls that plain running gets in time, and a dive needs too exact a press.
+The scripted players of §8 had not shown either, because they run in a straight line and press within one frame. A player more like a person (starts late, reads the
+ball imprecisely, changes direction every 0.1-0.25 s, hesitates, reacts to the ring after 0.3 s and taps for 80 ms) showed both at once: in 40 % to 70 % of the rings a
+better run would have been in time, half of the rings were gone after 0.05 s, and of about 170 rings hardly one led to a dive.
+
+**Causes.** The ring asked "does running on *the way the stick points right now* get there?", so every step in another direction lit it. And the press only counted while the ring was on.
+
+**Now:**
+
+- **The ring** asks whether the *best* run, whichever way, gets there. It shows only if even that misses by 0.1 m, and only with at least 0.45 s left until the last possible contact. It is rare now, mostly for
+  short balls and wide winners, and it means it.
+- **The press does not need the ring.** Press a stroke on the run in the last 0.5 s: if a tap, or a stroke loaded on the spot, cannot get this ball and a dive can, it is a dive. The player takes the last steps to the ball by
+  himself and dives when it is near enough. A ball that a swing on the run gets is still hit with that swing.
+- Unchanged: it needs a run (or one that ended less than 0.15 s ago), not away from the ball; standing players gain nothing; quality, time on the ground and the CPU.
+
+**Measured.** Tap 0.2-0.5 s before a ball well outside the circle: 26 dives from 28 taps, all taps at any moment of a ring dive (`presentation:check`). The human-like player saw 172 rings in 1413 points before and 4 in 1383 now.
+
+Points won in %, no dives / now (1600 to 3800 points per case, +-1.3 to 2.3):
+
+| Player | Easy | Normal | Hard |
+|---|---|---|---|
+| like a person | 61.1 / 61.2 | 35.2 / 35.2 | 26.8 / 27.6 |
+| like a person, slower | 56.7 / 57.0 | 27.8 / 27.5 | 20.1 / 20.3 |
+| runs, normal start | 60.7 / 60.2 | 26.6 / 26.0 | 23.0 / 24.4 |
+| runs, late start | 63.0 / 62.2 | 28.0 / 29.7 | 24.3 / 27.5 |
+| plants the feet early | 64.6 / 66.9 | 23.8 / 25.5 | 20.6 / 24.7 |
+| never moves | 54.6 / 54.4 | 23.1 / 22.9 | 16.9 / 16.8 |
+
+Who plants the feet too early gains most, 2 to 4 points: these were certain misses, and are weak saves now. (Measured with the earliest contact at 0.12 s; it was set to 0.133 s afterwards.)

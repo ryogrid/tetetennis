@@ -280,6 +280,7 @@ struct MatchState {
   mut was_there : Bool // the ball in play has been within the receiver's reach
   mut dive_thought : Bool // the CPU has made up its mind about diving for this ball
   mut dive_wish : @shots.ShotType? // the stroke pressed for a dive that is about to be possible
+  mut dive_way : (Double, Double, Double)? // and which way to run for it
   mut dive_cue : Int // what the screen says about a dive of the human
   mut close_up : Bool // this pause shows the winner of the point
 }
@@ -807,6 +808,7 @@ fn Game::start_match(self : Game) -> Unit {
     was_there: false,
     dive_thought: false,
     dive_wish: None,
+    dive_way: None,
     dive_cue: 0,
     close_up: false,
   }
@@ -1817,36 +1819,50 @@ fn Game::update_human_charge(self : Game, ms : MatchState, dt : Double) -> Unit 
 }
 
 ///|
-/// A press while the ring says that only a dive gets this ball: the dive starts at
-/// once, or, a moment too early, as soon as it can. Loading a stroke would be no use,
-/// and it would stop the run that the dive needs. If the ring goes out because
-/// running on gets there after all, the press is forgotten: a swing this early would
-/// only be a miss. True = the press is dealt with.
+/// A press on the run for a ball that a stroke loaded here would not get, but a dive
+/// does: the player goes for it, as soon as the ball is near enough. Loading would be no
+/// use, and it would stop the run that the dive needs. The press may come at any moment
+/// of the last `dive_by_press` seconds, or while the ring shows. True = it is dealt with.
 fn Game::dive_on_press(
   self : Game,
   ms : MatchState,
   pressed : Bool,
   key : @shots.ShotType?,
 ) -> Bool {
-  if ms.dive_cue == 0 {
-    ms.dive_wish = None
-    return false
-  }
   if pressed && ms.dive_wish is None {
-    ms.dive_wish = match key {
-      Some(t) => Some(t)
-      None => Some(self.touch_stroke_type())
+    let ty = match key {
+      Some(t) => t
+      None => self.touch_stroke_type()
+    }
+    ms.dive_way = match Game::dive_way(ms, ty, run=true) {
+      Some(way) => Some(way)
+      None => Game::dive_way(ms, ty, run=false)
+    }
+    if !(ms.dive_way is None) {
+      ms.dive_wish = Some(ty)
     }
   }
   match ms.dive_wish {
     Some(ty) => {
-      match self.human_dive(ms, ty, run_on=true, slack=2.0 * dive_slack) {
+      match self.human_dive(ms, ty, sure=true) {
         Some(d) => {
           ms.dive_wish = None
           @ffi.host_hide_charge(self.host)
           self.take_off(ms, @rules.P, d, ty, @ffi.host_move_x(self.host))
         }
-        None => ()
+        None => {
+          let ph = ms.human
+          let b = ms.ball
+          let way = @shots.dive_ahead(
+            b, ms.surface, ms.bounces > 0, 1.0, ph.pos_x, ph.pos_z, ph.max_speed, -1.0,
+            0.0, 0.0, 0.0, dive_by_run, 0.0,
+          )
+          if way is None {
+            ms.dive_wish = None // it is gone after all
+          } else {
+            ms.dive_way = way
+          }
+        }
       }
       true
     }
@@ -1882,7 +1898,11 @@ fn Game::fire_charged_swing(self : Game, ms : MatchState, safety : Bool) -> Unit
 
 ///|
 /// Seconds of a run that are lost to the swing at its end.
-let swing_brake : Double = 0.55 * swing_contact_t
+let swing_brake : Double = (1.0 - swing_pace) * swing_contact_t
+
+///|
+/// Share of the speed that a player keeps during a swing.
+let swing_pace : Double = 0.45
 
 ///|
 let dives_human : Int = 1 // bits of the tuning parameter `dives`
@@ -1896,37 +1916,24 @@ fn may_dive(who : Int) -> Bool {
 }
 
 ///|
-/// The dive that letting go of the button now would be, if any.
-/// `ahead`: the same if the run goes on like this for so many more seconds;
-/// `run_on`: only if running on would not get there either; `slack`: or only by so
-/// many metres. (Somebody who runs at full speed stays just as near to getting there,
-/// so without it the answer could change from step to step.)
+fn Game::human_may_dive(ms : MatchState) -> Bool {
+  may_dive(dives_human) && !ms.was_there && human_reach_mul(ms) <= 1.0 && !ms.human.diving()
+}
+
+///|
+/// The dive that letting go of the button now would be, if any. `sure`: the player has
+/// already decided to dive, whatever a swing would do.
 fn Game::human_dive(
   self : Game,
   ms : MatchState,
   ty : @shots.ShotType,
-  ahead~ : Double = 0.0,
-  run_on~ : Bool = false,
-  slack~ : Double = 0.0,
+  sure~ : Bool = false,
 ) -> @shots.Dive? {
-  let ph = ms.human
-  let mul = human_reach_mul(ms)
-  if !may_dive(dives_human) || ms.was_there || mul > 1.0 || ph.diving() {
+  if !Game::human_may_dive(ms) {
     return None
   }
-  let mut b = ms.ball
-  let mut bounced = ms.bounces > 0
-  let px = ph.pos_x + ph.vel_x * ahead
-  let pz = ph.pos_z + ph.vel_z * ahead
-  if ahead > 0.0 {
-    match @shots.fly_on(b, ms.surface, bounced, ahead) {
-      Some((then, down)) => {
-        b = then
-        bounced = down
-      }
-      None => return None
-    }
-  }
+  let ph = ms.human
+  let b = ms.ball
   // the stroke that the button would be otherwise: braked, but still moving
   let hx = @ffi.host_move_x(self.host)
   let hz = @ffi.host_move_z(self.host)
@@ -1937,31 +1944,78 @@ fn Game::human_dive(
     0.0
   }
   let (run_x, run_z) = ph.carried()
-  // running on: at full speed the way the stick points, however slow the first
-  // steps still are; a run that has only begun would get to most balls
-  // (and nobody runs while loading a stroke)
-  let (on_x, on_z) = if tilt > 1.0e-6 && !ph.charging {
-    let v = ph.max_speed * @physics.walk_pace(tilt) / tilt
-    (hx * v, hz * v)
-  } else {
-    (0.0, 0.0)
-  }
   @shots.plan_dive(
     b,
     ms.surface,
-    bounced,
+    ms.bounces > 0,
     1.0,
-    px,
-    pz,
+    ph.pos_x,
+    ph.pos_z,
     run_x,
     run_z,
-    if run_on { on_x } else { hx * drift },
-    if run_on { on_z } else { hz * drift },
-    @shots.swing_reach(ph.stats, ty, b.py, b.pz, @rules.P) - slack,
-    if run_on { 0.0 } else { swing_contact_t - swing_window },
-    if run_on { 1.2 } else { swing_contact_t + swing_window },
-    if run_on { swing_brake } else { 0.0 },
+    hx * drift,
+    hz * drift,
+    if sure { -1.0 } else { @shots.swing_reach(ph.stats, ty, b.py, b.pz, @rules.P) },
+    swing_contact_t - swing_window,
+    swing_contact_t + swing_window,
+    0.0,
   )
+}
+
+///|
+let dive_by_run : Double = 1.2 // the ring shows this long before the contact at most (s)
+
+///|
+let dive_by_press : Double = 0.5 // a press this long before it dives also without the ring (s)
+
+///|
+let run_margin : Double = 0.1 // the ring only shows if the best runner is this far off (m) ...
+
+///|
+let ring_lead : Double = 0.45 // ... and if there is this much time left for the press (s)
+
+///|
+let dive_stood : Double = 0.15 // s
+
+///|
+let tap_time : Double = 0.08 // how long a finger stays down for a tap (s)
+
+///|
+/// Which way to run now to dive for this ball; None if a dive does not get it or is
+/// not needed. `run`: not needed if running gets there, whichever way; otherwise: if a
+/// stroke loaded here and now gets it.
+fn Game::dive_way(ms : MatchState, ty : @shots.ShotType, run~ : Bool) -> (Double, Double, Double)? {
+  let ph = ms.human
+  // only somebody who runs can dive, or who ran until just now
+  if !Game::human_may_dive(ms) ||
+    ph.stood > dive_stood ||
+    ph.stiff_t > 0.0 ||
+    ph.slow_t > 0.0 ||
+    ph.whiff_cd > 0.0 {
+    return None
+  }
+  let b = ms.ball
+  let reach = @shots.swing_reach(ph.stats, ty, b.py, b.pz, @rules.P)
+  match @shots.dive_ahead(
+    b,
+    ms.surface,
+    ms.bounces > 0,
+    1.0,
+    ph.pos_x,
+    ph.pos_z,
+    ph.max_speed,
+    if run { reach + run_margin } else { reach },
+    ph.max_speed * (if run { 1.0 } else { swing_pace }),
+    if run { swing_brake } else { tap_time },
+    if run { 10.0 } else { swing_contact_t },
+    if run { dive_by_run } else { dive_by_press },
+    // nothing that one step the wrong way would spoil
+    if run && ms.dive_cue == 0 { 0.3 } else { 0.1 },
+  ) {
+    // (not for somebody who runs away from the ball)
+    Some((x, z, last)) if x * ph.ran_x + z * ph.ran_z >= 0.0 => Some((x, z, last))
+    _ => None
+  }
 }
 
 ///|
@@ -2088,53 +2142,30 @@ fn note_reach(ms : MatchState) -> Unit {
 }
 
 ///|
-let dive_slack : Double = 0.1 // m
-
-///|
-let dive_cue_ahead : Array[Double] = [0.1, 0.2, 0.3]
-
-///|
-/// Tell the player when a dive would get a ball that a swing will not: 2 = press
-/// (or let go) now, 1 = in a moment, if the run goes on like this.
+/// Show the player that running will not get this ball any more but a dive will: a
+/// press at any moment while the ring shows is a dive.
 fn Game::show_dive_cue(self : Game, ms : MatchState) -> Unit {
   let ph = ms.human
   let b = ms.ball
-  let open = may_dive(dives_human) &&
-    !self.cpu_vs_cpu &&
-    ms.point_state == Rally &&
+  let level = if ms.point_state == Rally &&
     ms.rally_phase == Live &&
     ms.last_hit_by == Some(@rules.C) &&
+    !self.cpu_vs_cpu &&
     b.active &&
-    !ms.was_there &&
-    !ph.swinging &&
-    !ph.diving() &&
-    human_reach_mul(ms) == 1.0 &&
     b.vz > 0.0 &&
-    b.pz > -8.0
-  let slack = if ms.dive_cue > 0 { dive_slack } else { 0.0 } // once shown, it stays
-  let level = if !open {
-    0
+    b.pz > -8.0 &&
+    !ph.swinging &&
+    !ph.charging &&
+    (
+      (ms.dive_cue > 0 && !(ms.dive_wish is None)) ||
+      (match Game::dive_way(ms, self.touch_stroke_type(), run=true) {
+        Some((_, _, last)) => ms.dive_cue > 0 || last >= ring_lead
+        None => false
+      })
+    ) {
+    2
   } else {
-    // with a stroke loaded, letting go is what takes off
-    let (ty, run_on) = if ph.charging {
-      (ph.charge_type, false)
-    } else {
-      (self.touch_stroke_type(), true)
-    }
-    match self.human_dive(ms, ty, run_on~, slack=if run_on { slack } else { 0.0 }) {
-      Some(_) => 2
-      None => {
-        let mut soon = 0
-        if ph.stood < 0.05 && !ph.charging {
-          for ahead in dive_cue_ahead {
-            if soon == 0 && !(self.human_dive(ms, ty, ahead~, run_on~, slack~) is None) {
-              soon = 1
-            }
-          }
-        }
-        soon
-      }
-    }
+    0
   }
   if level != ms.dive_cue {
     ms.dive_cue = level
@@ -2402,6 +2433,14 @@ pub fn fixed_update(dt : Double) -> Unit {
     if ms.human.charging || close_up_now(ms) {
       hx = 0.0
       hz = 0.0
+    }
+    // a dive is decided: the last steps go to the ball
+    match (ms.dive_wish, ms.dive_way) {
+      (Some(_), Some((x, z, _))) => {
+        hx = x
+        hz = z
+      }
+      _ => ()
     }
     if (ms.point_state == PreServe || ms.point_state == Serving) && server(ms) == @rules.P {
       hz = 0.0 // slide along the baseline only

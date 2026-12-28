@@ -8,13 +8,16 @@
 pub let dive_arm : Double = 1.9
 
 ///|
-let dive_soonest : Double = 0.16 // the contact is this far ahead at least (s) ...
+let dive_soonest : Double = 0.133 // the contact is this far ahead at least (s) ...
 
 ///|
 let dive_latest : Double = 0.40 // ... and at most
 
 ///|
 let dive_horizon : Double = 1.2 // how far ahead the ball is followed (s)
+
+///|
+let long_horizon : Double = 2.5 // the same for a runner, who gets to a slow ball late (s)
 
 ///|
 let dive_low : Double = 0.1 // height of the ball at the contact (m)
@@ -165,7 +168,7 @@ pub fn plan_dive(
       continue
     }
     let v = @vec.dmax(0.0, run_x * dx + run_z * dz)
-    if len > @vec.dmin(@tuning.t.dive_longest, v * t + (dive_push + dive_push_run * v) * t * t) {
+    if len > dive_length(v, t) {
       continue
     }
     // the body may have to stop short of the place it would need
@@ -187,36 +190,97 @@ pub fn plan_dive(
 }
 
 ///|
-/// The ball in play `t` seconds from now, and whether it has bounced by then; None if
-/// the point is decided before.
-pub fn fly_on(
+/// How far a dive carries the body in `t` seconds from a run at `v`.
+fn dive_length(v : Double, t : Double) -> Double {
+  @vec.dmin(@tuning.t.dive_longest, v * t + (dive_push + dive_push_run * v) * t * t)
+}
+
+///|
+/// Where to run now to save the ball with a dive no later than `within` seconds from
+/// now, for a player who runs at `speed`: a direction, and the last moment (s from now)
+/// at which a dive could still meet the ball. None: a dive does not get it with `spare`
+/// metres to spare,
+/// or it is not needed, since the ball comes within `reach` of a player who moves at
+/// `free` whichever way he likes, for `most` seconds and `late` seconds from now on.
+pub fn dive_ahead(
   ball : @physics.Ball,
   surface : @physics.Surface,
   bounced : Bool,
-  t : Double,
-) -> (@physics.Ball, Bool)? {
+  z_sign : Double,
+  px : Double,
+  pz : Double,
+  speed : Double,
+  reach : Double,
+  free : Double,
+  late : Double,
+  most : Double,
+  within : Double,
+  spare : Double,
+) -> (Double, Double, Double)? {
   let sim = @physics.copy_ball(ball)
   let ev : Array[@physics.Event] = []
-  let mut there = bounced
-  let steps = (t / @physics.dt).to_int()
-  for i = 0; i < steps; i = i + 1 {
+  let mut bounces = if bounced { 1 } else { 0 }
+  let mut best : (Double, Double)? = None
+  let mut shortest = 1.0e9
+  let mut last = 0.0
+  let dt = @physics.dt
+  let steps = (long_horizon / dt).to_int()
+  for i = 1; i <= steps; i = i + 1 {
     ev.clear()
     let was_x = sim.px
     let was_z = sim.pz
-    @physics.step_ball(sim, @physics.dt, surface, ev)
+    @physics.step_ball(sim, dt, surface, ev)
     @physics.hit_walls(sim, was_x, was_z, ev)
+    let mut over = false
     for e in ev {
       match e {
-        Bounce(_, _, _, _) => {
-          if there {
+        Bounce(bx, _, bz, _) => {
+          bounces = bounces + 1
+          if bounces >= 2 {
+            over = true
+          } else if @vec.dabs(bx) > @physics.court_half_width + @physics.line_grace ||
+            @vec.dabs(bz) > @physics.court_half_len + @physics.line_grace {
             return None
           }
-          there = true
         }
         Net(_) => ()
-        _ => return None
+        _ => over = true
+      }
+    }
+    if over {
+      break
+    }
+    let t = i.to_double() * dt
+    let mine = sim.pz * z_sign
+    let gx = sim.px - px
+    let gz = sim.pz - pz
+    let far = @vec.hypot2(gx, gz)
+    if mine > -0.2 &&
+      far <= reach + free * @vec.clampd(t - late, 0.0, most) &&
+      sim.py <= 1.15 + reach {
+      return None
+    }
+    if t < dive_soonest ||
+      t > within ||
+      mine < dive_net ||
+      sim.py < dive_low ||
+      sim.py > dive_high ||
+      far < 1.0e-6 ||
+      -gz / far * z_sign < dive_turn {
+      continue
+    }
+    // run until the last moment, then take off
+    let len = far - dive_arm - speed * @vec.dmax(0.0, t - dive_latest)
+    if len + spare <= dive_length(speed, @vec.dmin(t, dive_latest)) {
+      last = t
+      if len < shortest {
+        shortest = len
+        best = Some((gx / far, gz / far))
       }
     }
   }
-  Some((sim, there))
+  match best {
+    Some((x, z)) => Some((x, z, last))
+    None => None
+  }
 }

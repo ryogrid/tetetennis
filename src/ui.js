@@ -611,7 +611,7 @@ export function createUI({ onVirtualKey, onMoveAxis, onSelectShot, settings, onS
     }
     els.controls.innerHTML =
       `<b>Move</b>: ${on ? 'left stick or cross' : 'arrow keys'}<br>` +
-      `<b>Dive</b>: tap a shot at full run when the dashed ring shows<br>` +
+      `<b>Dive</b>: press a shot while running at a ball you will not reach<br>` +
       `<b>Hit</b>: hold a shot ${on ? 'button' : 'key'}, release when the ball is beside you. Holding longer adds pace<br>` +
       `<b>Aim</b>: push ${on ? 'the stick' : 'an arrow key'} the way the ball should go as you release<br>` +
       `<b>Serve</b>: press ${b.flat}, ${b.topspin} or ${b.slice} to toss, again when the meter is green<br>` +
