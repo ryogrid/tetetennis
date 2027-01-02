@@ -604,3 +604,15 @@ Design and results: `design_docs/online-match.md`
 - [x] The end of a run and a turn no longer drop the body at once
 - [x] The place the ball is met from, the rings, the reach sphere and the hits are as before: they never followed the body
 - [x] `npm run motion:check` watches the way of the body at 4, 6 and 8 m/s
+
+## More lifelike players, stadium and cameras
+
+Design and results: `design_docs/realistic-visuals.md`
+
+- [x] A human body with clothes that hang and swing, in place of the sculpted one (`scripts/figure/`, `src/entities/player/figure.js`)
+- [x] Spectators, umpire and ball kids with human proportions, at no more triangles than before
+- [x] Light: a stronger sun against a dimmer sky, a tone curve, the sky mirrored in skin and racket; trees, town and lamp masts around the stands
+- [x] Between points the camera drifts towards the winner; replays cut to a low camera beside the court for the stroke that won
+- [x] Ball, aids and the camera in play as before: 152,000 calls of the game compared one by one, colours and contrast of every aid measured
+- [x] `motion:check`, `presentation:check`, `sound:check`, `online:check`
+- [ ] Frame rate on real phones and graphics cards (not possible here)

@@ -232,11 +232,15 @@ Both sides use the same all-round player tuning. The gameplay parameters are the
 existing balanced stat line previously used for the ACE character, but that
 proper name is no longer surfaced in the UI.
 
-The visible player is generated in code (no model or motion files): `src/entities/player/`
-sculpts one skinned body from the reach / serve-contact parameters, blends
+The visible player is a human figure built offline: `scripts/figure/build.py` takes the
+CC0 base mesh of MakeHuman, gives it the limb lengths of the reach / serve-contact
+parameters, hangs a shirt and shorts on it with a small cloth simulation, and writes
+`figure.bin` and `skin.webp` (sources and licence: `src/entities/player/CREDIT.md`).
+The game moves it in code (no motion files): `src/entities/player/` blends
 hand-authored strokes on a phase axis whose 1 is the hit, and solves arms and
 legs so the strings meet the ball the logic hits and planted feet stay put. It is
-purely cosmetic and never read back by the logic. `npm run motion:check` runs
+purely cosmetic and never read back by the logic. Build the figure again after a change of
+`metrics.js` or of the bind pose; `design_docs/realistic-visuals.md` explains how. `npm run motion:check` runs
 every stroke headless and checks contact, foot sliding and joint limits.
 
 ## Difficulty

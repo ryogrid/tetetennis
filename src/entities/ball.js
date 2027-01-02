@@ -7,6 +7,7 @@
 // and stores the spin for the per-frame tumble; tick(dt) advances the spin
 // rotation and the ring/sweet pulse (formerly the tail of updateVisual()).
 import * as THREE from 'three';
+import { BALL_LIGHT } from '../court.js';
 
 const VISUAL_R = 0.05; // slightly exaggerated for readability (physics uses 0.033)
 
@@ -87,13 +88,17 @@ let _ballTex = null;
 function ballMaterial() {
   if (!_ballTex) _ballTex = createBallTextures();
   const mat = new THREE.MeshLambertMaterial({
-    map: _ballTex[0], bumpMap: _ballTex[1], bumpScale: 1.6,
+    toneMapped: false, map: _ballTex[0], bumpMap: _ballTex[1], bumpScale: 1.6,
     emissive: 0x2a2f08, emissiveIntensity: 0.5,
   });
   // Loose fibres catch the light round the edge: the rim glows instead of
   // darkening the way a smooth ball does, and the light wraps past the terminator.
   mat.onBeforeCompile = (sh) => {
-    sh.fragmentShader = sh.fragmentShader.replace('#include <opaque_fragment>', `
+    sh.uniforms.ballLight = BALL_LIGHT;
+    sh.fragmentShader = `uniform vec2 ballLight;\n${sh.fragmentShader}`.replace('#include <lights_fragment_end>', `
+      #include <lights_fragment_end>
+      reflectedLight.directDiffuse *= ballLight.x;
+      reflectedLight.indirectDiffuse *= ballLight.y;`).replace('#include <opaque_fragment>', `
       float rim = 1.0 - clamp(dot(normalize(vNormal), normalize(vViewPosition)), 0.0, 1.0);
       outgoingLight += diffuseColor.rgb * (0.10 + 0.42 * rim * rim * rim);
       #include <opaque_fragment>`);
@@ -136,7 +141,7 @@ export function createBallEntity(scene) {
   // A dark edge for a ball that is up in front of the bright sky.
   const edge = new THREE.Mesh(
     new THREE.SphereGeometry(VISUAL_R * 1.5, 16, 10),
-    new THREE.MeshBasicMaterial({ color: 0x14304f, side: THREE.BackSide, transparent: true, depthWrite: false }),
+    new THREE.MeshBasicMaterial({ toneMapped: false, color: 0x14304f, side: THREE.BackSide, transparent: true, depthWrite: false }),
   );
   edge.renderOrder = 2; // after the sky
   edge.visible = false;
@@ -145,7 +150,7 @@ export function createBallEntity(scene) {
 
   const blob = new THREE.Mesh(
     new THREE.CircleGeometry(0.18, 40),
-    new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.45 }),
+    new THREE.MeshBasicMaterial({ toneMapped: false, color: 0x000000, transparent: true, opacity: 0.45 }),
   );
   blob.rotation.x = -Math.PI / 2;
   blob.position.y = 0.011;
@@ -153,7 +158,7 @@ export function createBallEntity(scene) {
 
   const ring = new THREE.Mesh(
     new THREE.RingGeometry(0.14, 0.22, 24),
-    new THREE.MeshBasicMaterial({ color: 0xffe34d, transparent: true, opacity: 0.65, side: THREE.DoubleSide }),
+    new THREE.MeshBasicMaterial({ toneMapped: false, color: 0xffe34d, transparent: true, opacity: 0.65, side: THREE.DoubleSide }),
   );
   ring.rotation.x = -Math.PI / 2;
   ring.position.y = 0.013;
@@ -165,7 +170,7 @@ export function createBallEntity(scene) {
   const TRAIL_CAP = 64;
   const trail = new THREE.InstancedMesh(
     new THREE.SphereGeometry(0.035, 8, 6),
-    new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.8 }),
+    new THREE.MeshBasicMaterial({ toneMapped: false, transparent: true, opacity: 0.8 }),
     TRAIL_CAP,
   );
   trail.instanceColor = new THREE.InstancedBufferAttribute(
@@ -184,7 +189,7 @@ export function createBallEntity(scene) {
   const PAST_CAP = 64;
   const pastTrail = new THREE.InstancedMesh(
     new THREE.SphereGeometry(0.035, 8, 6),
-    new THREE.MeshBasicMaterial({
+    new THREE.MeshBasicMaterial({ toneMapped: false,
       color: 0xc8e030,
       transparent: true,
       opacity: 0.55,
@@ -211,17 +216,17 @@ export function createBallEntity(scene) {
   const sweet = new THREE.Group();
   const sweetRing = new THREE.Mesh(
     new THREE.RingGeometry(0.52, 0.70, 36),
-    new THREE.MeshBasicMaterial({ color: SWEET_COL, transparent: true, opacity: 0.75, side: THREE.DoubleSide }),
+    new THREE.MeshBasicMaterial({ toneMapped: false, color: SWEET_COL, transparent: true, opacity: 0.75, side: THREE.DoubleSide }),
   );
   const sweetDot = new THREE.Mesh(
     new THREE.CircleGeometry(0.16, 24),
-    new THREE.MeshBasicMaterial({ color: SWEET_COL, transparent: true, opacity: 0.5 }),
+    new THREE.MeshBasicMaterial({ toneMapped: false, color: SWEET_COL, transparent: true, opacity: 0.5 }),
   );
   // countdown ring: starts wide and shrinks onto the sweet ring as the ideal
   // contact instant approaches, so depth-over-time is read in-world
   const sweetCount = new THREE.Mesh(
     new THREE.RingGeometry(0.52, 0.62, 36),
-    new THREE.MeshBasicMaterial({ color: SWEET_COL, transparent: true, opacity: 0.85, side: THREE.DoubleSide }),
+    new THREE.MeshBasicMaterial({ toneMapped: false, color: SWEET_COL, transparent: true, opacity: 0.85, side: THREE.DoubleSide }),
   );
   sweetCount.visible = false;
   sweet.add(sweetRing, sweetDot, sweetCount);
@@ -234,7 +239,7 @@ export function createBallEntity(scene) {
   const DUST_CAP = 24;
   const dust = new THREE.InstancedMesh(
     new THREE.PlaneGeometry(1, 1),
-    new THREE.MeshBasicMaterial({
+    new THREE.MeshBasicMaterial({ toneMapped: false,
       map: discTexture(), transparent: true, opacity: 0.55,
       depthWrite: false, color: 0xc8895a,
     }),
@@ -256,7 +261,7 @@ export function createBallEntity(scene) {
   for (let i = 0; i < MARK_CAP; i++) {
     const mk = new THREE.Mesh(
       new THREE.PlaneGeometry(0.5, 0.2),
-      new THREE.MeshBasicMaterial({ color: 0x7a3b1e, transparent: true, opacity: 0, depthWrite: false }),
+      new THREE.MeshBasicMaterial({ toneMapped: false, color: 0x7a3b1e, transparent: true, opacity: 0, depthWrite: false }),
     );
     mk.rotation.x = -Math.PI / 2;
     mk.position.y = 0.013;

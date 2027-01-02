@@ -1,8 +1,8 @@
 // Stands and spectators.
 //
 // Every spectator is a small seated 3D figure. They are instanced: one detailed
-// figure (~410 triangles) for the blocks the player sees up close, one simple one
-// (~110) for everybody else, and each block is a single draw call that is skipped
+// figure (~620 triangles) for the blocks the player sees up close, one simple one
+// (125) for everybody else, and each block is a single draw call that is skipped
 // when it is out of view. Clothes, skin, hair, build and pose come from a few
 // numbers per person; the movement (breathing, heads following the ball, applause)
 // happens in the vertex shader, so a full stand costs the CPU nothing per frame.
@@ -10,6 +10,7 @@ import * as THREE from 'three';
 import { mergeGeometries, mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { merge, box, bar, paint, seeded } from './geometry.js';
 import { WALL } from './walls.js';
+import { PEOPLE } from './people.js';
 import { CLAPS } from '../sound/synth.js';
 import { KIDS, UMPIRE, officialParts } from './officials.js';
 
@@ -30,7 +31,8 @@ const NEAR_ROWS = 4;    // in the front rows
 // ---------------------------------------------------------------- the figure
 
 // What a vertex belongs to; the shader colours and moves it accordingly.
-const SHIRT = 0, SKIN = 1, HAIR = 2, TROUSERS = 3, BRIM = 4, SHOE = 5, LIPS = 6;
+// (0 is the shirt, 1 the skin and 3 the trousers, all in the body itself.)
+const HAIR = 2, BRIM = 4, SHOE = 5, LIPS = 6;
 
 /** Tags a part: `arm` is -1/0/1 for the side, `head` 1 for whatever nods along. */
 function part(geo, kind, { arm = 0, head = 0 } = {}) {
@@ -44,96 +46,33 @@ function part(geo, kind, { arm = 0, head = 0 } = {}) {
   return g;
 }
 
-/** Ring-by-ring body: rings of [y, half width, half depth, z offset]. */
-function hull(rings, sides) {
-  const pos = [];
-  const idx = [];
-  for (const [y, w, d, z] of rings) {
-    for (let k = 0; k < sides; k++) {
-      const a = (k / sides) * Math.PI * 2;
-      // squarer than an ellipse, as shoulders are
-      const c = Math.cos(a), s = Math.sin(a);
-      const q = Math.max(Math.abs(c), Math.abs(s)) ** -0.45;
-      pos.push(c * w * q, y, z + s * d * q);
-    }
-  }
-  for (let r = 0; r + 1 < rings.length; r++) {
-    for (let k = 0; k < sides; k++) {
-      const a = r * sides + k, b = r * sides + ((k + 1) % sides);
-      idx.push(a, a + sides, b, b, a + sides, b + sides);
-    }
-  }
-  const top = (rings.length - 1) * sides;
-  for (let k = 1; k + 1 < sides; k++) idx.push(top, top + k + 1, top + k);
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  g.setIndex(idx);
-  g.computeVertexNormals();
-  return g;
-}
+const HEAD = PEOPLE.marks.head;
+const EYE = PEOPLE.marks.eye;
 
-function limb(a, b, ra, rb, sides) {
-  const from = new THREE.Vector3(...a);
-  const dir = new THREE.Vector3(...b).sub(from);
-  const g = new THREE.CylinderGeometry(rb, ra, dir.length(), sides, 1, true);
-  g.translate(0, dir.length() / 2, 0);
-  g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(
-    new THREE.Vector3(0, 1, 0), dir.normalize(),
-  ));
-  return g.translate(...a);
-}
+const bytes = (text) => Uint8Array.from(atob(text), (c) => c.charCodeAt(0)).buffer;
 
-// Sitting at the origin, facing +z; y = 0 is the seat.
-// `crouching`: down on one knee instead, y = 0 the hips.
-function figure(detailed, crouching = false) {
-  const s = detailed ? 8 : 5;
-  const l = detailed ? 5 : 3;
-  const parts = [];
-  parts.push(part(hull(detailed
-    ? [[-0.02, 0.17, 0.12, 0.02], [0.14, 0.155, 0.105, 0.03], [0.34, 0.185, 0.11, 0.02], [0.47, 0.18, 0.085, 0.01], [0.535, 0.06, 0.055, 0.015]]
-    : [[-0.02, 0.17, 0.12, 0.02], [0.36, 0.185, 0.105, 0.02], [0.53, 0.07, 0.055, 0.015]], s), SHIRT));
-  const head = { head: 1 };
-  if (detailed) {
-    parts.push(part(limb([0, 0.51, 0.015], [0, 0.61, 0.03], 0.05, 0.048, 6), SKIN, head));
-    parts.push(part(new THREE.IcosahedronGeometry(1, 1).scale(0.082, 0.112, 0.098).translate(0, 0.69, 0.04), SKIN, head));
-    parts.push(part(new THREE.ConeGeometry(0.016, 0.034, 4).rotateX(1.9).translate(0, 0.685, 0.143), SKIN, head));
-    // eyes in the shade of the brows, and a mouth
-    for (const x of [-1, 1]) {
-      parts.push(part(new THREE.PlaneGeometry(0.03, 0.013).rotateY(x * 0.42).translate(x * 0.035, 0.706, 0.129), SHOE, head));
-    }
-    parts.push(part(new THREE.PlaneGeometry(0.04, 0.008).translate(0, 0.643, 0.127), LIPS, head));
-    // hair: a cap tipped back, plus a fall down the neck that only some have
-    parts.push(part(new THREE.SphereGeometry(1, 9, 4, 0, Math.PI * 2, 0, 1.75)
-      .scale(0.092, 0.112, 0.106).rotateX(-0.42).translate(0, 0.708, 0.03), HAIR, head));
-    parts.push(part(new THREE.CylinderGeometry(0.088, 0.075, 0.2, 7, 1, true, 1.9, 2.5).translate(0, 0.61, 0.012), HAIR, { head: 2 }));
-    parts.push(part(new THREE.CylinderGeometry(0.078, 0.084, 0.012, 9, 1, false, -1.5, 3).scale(1, 1, 1.25).translate(0, 0.742, 0.082), BRIM, head));
-  } else {
-    parts.push(part(new THREE.SphereGeometry(1, 6, 4).scale(0.086, 0.13, 0.102).translate(0, 0.67, 0.04), SKIN, head));
-    parts.push(part(new THREE.SphereGeometry(1, 6, 2, 0, Math.PI * 2, 0, 1.7)
-      .scale(0.1, 0.112, 0.112).rotateX(-0.42).translate(0, 0.706, 0.03), HAIR, head));
+// A body of PEOPLE, sitting at the origin and facing +z; y = 0 is the seat (of the kid on one
+// knee: the hips). `detailed` ones get a face, and hair and caps that only some of them wear.
+function figure(name, detailed) {
+  const { position, normal, part: parts, index } = PEOPLE[name];
+  const body = new THREE.BufferGeometry();
+  const floats = (array, by) => Float32Array.from(array, (v) => v / by);
+  body.setAttribute('position', new THREE.BufferAttribute(floats(new Int16Array(bytes(position)), 8192), 3));
+  body.setAttribute('normal', new THREE.BufferAttribute(floats(new Int8Array(bytes(normal)), 127), 3));
+  body.setAttribute('aPart', new THREE.BufferAttribute(Float32Array.from(new Int8Array(bytes(parts))), 3));
+  body.setIndex(new THREE.BufferAttribute(new Uint16Array(bytes(index)), 1));
+  if (!detailed) return body;
+  const list = [body.toNonIndexed()];
+  const [hx, hy, hz] = HEAD;
+  for (const x of [-1, 1]) { // eyes in the shade of the brows, and a mouth
+    list.push(part(new THREE.PlaneGeometry(0.024, 0.009).rotateY(x * 0.35).translate(x * EYE[0], EYE[1], EYE[2] + 0.006), SHOE, { head: 1 }));
   }
-  for (const x of [-1, 1]) {
-    const arm = { arm: x };
-    parts.push(part(limb([x * 0.195, 0.44, 0.01], [x * 0.225, 0.2, 0.06], 0.052, 0.042, l), SHIRT, arm));
-    parts.push(part(limb([x * 0.225, 0.2, 0.06], [x * 0.09, 0.13, 0.3], 0.038, 0.03, l), SKIN, arm));
-    if (detailed) parts.push(part(new THREE.OctahedronGeometry(0.043, 0).translate(x * 0.075, 0.13, 0.33), SKIN, arm));
-    if (crouching) { // the right foot in front, the left knee on the court
-      const [knee, ankle, toe] = x > 0
-        ? [[0.12, 0.04, 0.4], [0.12, -0.33, 0.36], [0.12, -0.365, 0.42]]
-        : [[-0.12, -0.36, 0.12], [-0.12, -0.32, -0.3], [-0.12, -0.34, -0.36]];
-      parts.push(part(limb([x * 0.09, 0.02, 0], knee, 0.088, 0.064, l), TROUSERS));
-      parts.push(part(limb(knee, ankle, 0.062, 0.042, l), SKIN));
-      parts.push(part(new THREE.BoxGeometry(0.085, 0.07, 0.24).translate(...toe), SHOE));
-      continue;
-    }
-    parts.push(part(limb([x * 0.09, 0.06, 0.02], [x * 0.115, 0.075, 0.44], 0.088, 0.066, l), TROUSERS));
-    if (detailed) {
-      parts.push(part(limb([x * 0.115, 0.09, 0.43], [x * 0.12, -0.38, 0.4], 0.062, 0.042, l), TROUSERS));
-      parts.push(part(new THREE.BoxGeometry(0.085, 0.07, 0.24).translate(x * 0.125, -0.405, 0.46), SHOE));
-    }
-  }
-  const g = mergeGeometries(parts);
-  for (const p of parts) p.dispose();
+  list.push(part(new THREE.PlaneGeometry(0.036, 0.006).translate(0, EYE[1] - 0.062, EYE[2] + 0.022), LIPS, { head: 1 }));
+  // hair down the neck, and the peak of a cap
+  list.push(part(new THREE.CylinderGeometry(0.098, 0.088, 0.24, 9, 2, true, 1.75, 2.8).translate(hx, hy - 0.06, hz - 0.02), HAIR, { head: 2 }));
+  list.push(part(new THREE.CylinderGeometry(0.078, 0.084, 0.012, 9, 1, false, -1.5, 3).scale(1, 1, 1.25).translate(hx, EYE[1] + 0.05, EYE[2] - 0.03), BRIM, { head: 1 }));
+  const g = mergeGeometries(list);
+  for (const p of [body, ...list]) p.dispose();
   return mergeVertices(g); // indexed: each vertex runs the shader once, not per triangle
 }
 
@@ -169,16 +108,19 @@ function crowdMaterial(uniforms) {
       float longHair = step(0.5, aBuild.x) - step(1.5, aBuild.x);
       float cap = step(1.5, aBuild.x) - step(2.5, aBuild.x);
       float bald = step(2.5, aBuild.x);
-      vec3 headC = vec3(0.0, 0.69, 0.03);
+      vec3 headC = vec3(${HEAD.map((v) => v.toFixed(3)).join(', ')});
       if (aPart.z > 1.5) P = mix(headC, P, longHair);
-      if (kind > 1.5 && kind < 2.5 && aPart.z < 1.5) P = mix(P, headC, bald);
       if (kind > 3.5 && kind < 4.5) P = mix(headC, P, cap);
       // applause: the forearms come up and the hands meet, each at their own pace
       float clap = max(uCheer, uTogether) * smoothstep(0.15, 0.5, life);
       if (aPart.y != 0.0) {
-        float reach = smoothstep(0.42, 0.14, P.y); // 0 at the shoulder, 1 at the hand
+        float reach = smoothstep(0.55, 0.20, P.y); // 0 at the shoulder, 1 at the hand
         float beat = mix(0.5 + 0.5 * sin(uTime * (17.0 + 5.0 * life) + ph * 40.0), uBeat, uTogether);
         float fore = smoothstep(0.08, 0.28, P.z);
+        float open = smoothstep(0.35, 0.75, fract(ph * 7.0)) * (1.0 - clap); // hands on the knees, or folded
+        P.x += aPart.y * open * fore * 0.12;
+        P.z += open * fore * 0.10;
+        P.y += open * fore * 0.02;
         P.y += clap * reach * (0.16 + 0.10 * fore);
         P.z += clap * reach * 0.05;
         P.x -= aPart.y * clap * fore * (beat * 0.05 - 0.015);
@@ -197,15 +139,15 @@ function crowdMaterial(uniforms) {
       P.z += (0.02 * sin(uTime * 0.33 + ph * 17.0) + 0.05 * uCheer * life) * max(P.y, 0.0);
       P.y += clap * 0.012 * abs(sin(uTime * 7.0 + ph * 50.0));
       objectNormal = N;
-      vec3 c = instanceColor;
+      vec3 c = mix(vec3(dot(instanceColor, vec3(0.3, 0.6, 0.1))), instanceColor, 0.78) + 0.012;
       if (kind > 0.5) c = unpack(aLook.x);
-      if (kind > 1.5) c = unpack(cap > 0.5 ? aLook.z : aLook.y);
+      if (kind > 1.5) c = bald > 0.5 ? c : unpack(cap > 0.5 ? aLook.z : aLook.y); // (a shaved head)
       if (kind > 2.5) c = unpack(aLook.z);
       if (kind > 3.5) c = unpack(aLook.z) * 0.8;
       if (kind > 4.5) c = vec3(0.045);
       if (kind > 5.5) c = unpack(aLook.x) * vec3(0.55, 0.32, 0.32);
       // light is lost between the rows: legs and laps are darker than shoulders
-      vCloth = c * mix(0.32, 1.0, smoothstep(-0.3, 0.5, position.y)) * aBuild.z;`)
+      vCloth = c * mix(0.45, 1.0, smoothstep(-0.35, 0.6, position.y)) * aBuild.z;`)
       .replace('#include <begin_vertex>', 'vec3 transformed = P;')
       .replace('#include <color_vertex>', '');
     sh.fragmentShader = sh.fragmentShader
@@ -338,9 +280,9 @@ export function buildCrowd() {
   group.add(seatMesh);
 
   const mat = crowdMaterial(uniforms);
-  const detailed = figure(true);
-  const simple = figure(false);
-  const crouched = figure(true, true);
+  const detailed = figure('near', true);
+  const simple = figure('far', false);
+  const crouched = figure('kid', true);
   const meshes = [];
   const m4 = new THREE.Matrix4();
   const scale = new THREE.Vector3();

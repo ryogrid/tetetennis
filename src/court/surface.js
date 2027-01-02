@@ -2,6 +2,7 @@
 // play further out (rolled streaks, dulled paint where players stand, shoe
 // scuffs and ball marks). Everything is drawn once into two textures.
 import * as THREE from 'three';
+import { SHADED } from './officials.js';
 import { WALL } from './walls.js';
 import { strips, seeded } from './geometry.js';
 
@@ -177,6 +178,40 @@ function paintMaterial(color, [grain, normal], wear, wearGain) {
   return mat;
 }
 
+/** Soft shade under what stands beside the court and along the foot of the stands, painted on:
+    only the players and the ball cast a real one. */
+function buildShade() {
+  const pos = [];
+  const col = [];
+  const at = (x, z, a) => { pos.push(x, 0.007, z); col.push(0.01, 0.03, 0.06, a); };
+  const quad = (p, q, r, s) => { for (const v of [p, q, r, p, r, s]) at(...v); };
+  const N = 16;
+  for (const [x, z, w, d] of SHADED) {
+    for (let i = 0; i < N; i++) {
+      const on = (k, r, a) => { const t = (k / N) * Math.PI * 2; return [x - 0.16 * r + Math.sin(t) * w * r * 0.5, z - 0.1 * r + Math.cos(t) * d * r * 0.5, a]; };
+      quad(on(i, 0, 0.5), on(i, 0.55, 0.42), on(i + 1, 0.55, 0.42), on(i + 1, 0, 0.5));
+      quad(on(i, 0.55, 0.42), on(i, 1.15, 0), on(i + 1, 1.15, 0), on(i + 1, 0.55, 0.42));
+    }
+  }
+  const X = WALL.x, Z = WALL.z;
+  // the stand on the sunny side throws its shade inwards; in the other corners light is only scarce
+  const side = (x, to, mid, a) => {
+    quad([x, -Z, a], [x, Z, a], [x + to * mid, Z, a * 0.8], [x + to * mid, -Z, a * 0.8]);
+    quad([x + to * mid, -Z, a * 0.8], [x + to * mid, Z, a * 0.8], [x + to * (mid + 0.35), Z, 0], [x + to * (mid + 0.35), -Z, 0]);
+  };
+  side(X, -1, 0.75, 0.42);
+  side(-X, 1, 0.1, 0.34);
+  quad([-X, -Z, 0.36], [X, -Z, 0.36], [X, -Z + 0.5, 0], [-X, -Z + 0.5, 0]);
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('color', new THREE.Float32BufferAttribute(col, 4));
+  const mesh = new THREE.Mesh(g, new THREE.MeshBasicMaterial({
+    vertexColors: true, transparent: true, depthWrite: false, side: THREE.DoubleSide, toneMapped: false,
+  }));
+  mesh.renderOrder = -3;
+  return mesh;
+}
+
 /** Ground, court and lines: four meshes, two paint textures and a wear map. */
 export function buildSurface(theme, C) {
   const group = new THREE.Group();
@@ -212,9 +247,10 @@ export function buildSurface(theme, C) {
   // the fixed camera has something to judge the ball's distance by.
   const ladder = new THREE.Mesh(
     strips([0.3, 0.55, 0.8].map((f) => [-W, L * f, W, L * f, 0.05]), 0.009),
-    new THREE.MeshBasicMaterial({ color: theme.line, transparent: true, opacity: 0.13 }),
+    new THREE.MeshBasicMaterial({ toneMapped: false, color: theme.line, transparent: true, opacity: 0.13 }),
   );
   group.add(ladder);
+  group.add(buildShade());
   group.userData.textures = [...grain, wear]; // shared, freed with the court
   return group;
 }

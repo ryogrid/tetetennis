@@ -127,7 +127,7 @@ export function buildSky() {
     uv.setY(i, 1 - v);
   }
   const mesh = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({
-    map: texture, side: THREE.BackSide, depthWrite: false,
+    map: texture, side: THREE.BackSide, depthWrite: false, toneMapped: false,
   }));
   mesh.renderOrder = 1; // after the stadium, so that only the visible part is filled
   mesh.frustumCulled = false;
