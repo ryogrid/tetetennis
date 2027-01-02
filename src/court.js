@@ -53,7 +53,7 @@ export function buildCourt(surfaceId) {
 export const LIGHT_MOODS = {
   day: {
     sun: 0xffefd6, sunI: 2.6, sunPos: [12, 22, 8],
-    above: 0xbfd9f7, below: 0x8b93a0, ambI: 1.05, env: 0.5, exposure: 1, ball: [0.86, 1.43],
+    above: 0xbfd9f7, below: 0x8b93a0, ambI: 1.05, env: 0.2, exposure: 1, ball: [0.86, 1.43],
     sky: { // from the horizon up
       blue: [0xd3e0e8, 0xa9c8e2, 0x6c9fd2, 0x3a6fb0], glow: 0xfffaf0, clouds: 0.55, cloud: 0xfbfbf9, cloudShade: 0xaebccb,
     },
@@ -61,7 +61,7 @@ export const LIGHT_MOODS = {
   },
   dusk: {
     sun: 0xffb777, sunI: 1.75, sunPos: [16, 14, 6],
-    above: 0xd2b6cc, below: 0x8a6c66, ambI: 0.72, env: 0.4, exposure: 1, ball: [0.78, 1.53],
+    above: 0xd2b6cc, below: 0x8a6c66, ambI: 0.72, env: 0.2, exposure: 1, ball: [0.78, 1.53],
     sky: {
       blue: [0xf0b583, 0xd68f78, 0x7a6489, 0x2f3864], glow: 0xffdca8, clouds: 0.6, cloud: 0xf0b798, cloudShade: 0x6d5068,
     },
@@ -70,7 +70,7 @@ export const LIGHT_MOODS = {
   night: {
     // cool, bright floodlight from high up, little light from the sky
     sun: 0xe6ecff, sunI: 1.5, sunPos: [10, 28, 10],
-    above: 0x9fb0d8, below: 0x8796b8, ambI: 0.34, env: 0.5, exposure: 1, ball: [0.94, 1.17],
+    above: 0x9fb0d8, below: 0x8796b8, ambI: 0.34, env: 0.2, exposure: 1, ball: [0.94, 1.17],
     sky: { blue: [0x1f2741, 0x141c34, 0x0b1124, 0x050711], glow: 0x1f2741, clouds: 0, cloud: 0, cloudShade: 0 },
     around: { haze: 0x222a46, sun: 0x5a678c, side: 1, dark: 0.55, windows: 0.34, lamps: 0xffffff },
   },

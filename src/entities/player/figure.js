@@ -325,7 +325,7 @@ export function depthOnly(mesh) {
 /** A body for one player, in the colour of the shirt. */
 export function createFigure({ geometry, skin }, { color, bind }) {
   const skeleton = new Pose(bind);
-  const uniforms = { shirt: { value: new THREE.Color(color) }, sway: { value: new THREE.Vector3() } };
+  const uniforms = { shirt: { value: new THREE.Color(color).multiplyScalar(0.72) }, sway: { value: new THREE.Vector3() } };
   const gloss = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.24 });
   amend(gloss, 'player-gloss', { vertex: skinned({ color_vertex: 'vColor = color * color; vColor.a = 1.0;' }) });
   const materials = { skin: skinMaterial(skin), fabric: fabricMaterial(uniforms), gloss, hair: hairMaterial() };

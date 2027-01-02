@@ -371,8 +371,12 @@ def main(root):
     d, near = cKDTree(shorts).query(shirt, k=6)
     lap = np.einsum('ijk,ij->ik', wp[near], 1 / (d + 0.004))
     lap /= lap.sum(1, keepdims=True)
+    for s in 'RL':  # ... most of the way: a thigh lifted high slips out from under it
+        for bone in ('thigh0', 'thigh'):
+            lap[:, ID['hipHalf' + s]] += lap[:, ID[bone + s]] * 0.55
+            lap[:, ID[bone + s]] *= 0.45
     A = smoothing(len(shirt), edges_of(tt))
-    for _ in range(12):
+    for _ in range(40):
         lap = 0.4 * lap + 0.6 * (A @ lap)
     lift = smooth(H[1] + 0.12, H[1] + 0.02, shirt[:, 1]) * (1 - gs['arm'])
     lift = (lift * (0.3 + 0.7 * smooth(0.06, -0.01, shirt[:, 2])))[:, None]  # (behind, it hangs free)
