@@ -4,10 +4,12 @@
 import * as THREE from 'three';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
+import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import * as logic from '../_build/js/release/build/logic/game/game.js';
 import { buildLights } from './court.js';
 import { createArrival } from './arrival.js';
+import { createBetween } from './between.js';
 import { createCameraRig } from './camera.js';
 import { createInput } from './input.js';
 import { createGamepad } from './gamepad.js';
@@ -16,7 +18,9 @@ import { createUI } from './ui.js';
 import { createRenderHost } from './render-host.js';
 import { createMinimap } from './minimap.js';
 import { BONES } from './entities/player/body-model.js';
+import { loadFigure } from './entities/player/figure.js';
 import { createReplayBuffer } from './replay-buffer.js';
+import { createReplayCamera } from './replay-camera.js';
 import { createQuality } from './quality.js';
 import { registerPWA } from './pwa.js';
 import { createOnline } from './net/online.js';
@@ -35,6 +39,7 @@ const SETUP_KEY = 'matchSetup';
 const VIEWS = { court: 'COURT VIEW', high: 'HIGH VIEW', eye: 'EYE LEVEL' };
 
 registerPWA();
+loadFigure().catch(() => {}); // on its way while the menu is read; asked for again at the match
 
 const app = document.getElementById('app');
 const renderer = new THREE.WebGLRenderer({ antialias: true });
@@ -63,7 +68,7 @@ function loadImmSettings() {
 const immSettings = loadImmSettings();
 
 const scene = new THREE.Scene();
-const lights = buildLights(scene, immSettings.lightMood); // { setMood }
+const lights = buildLights(scene, renderer, immSettings.lightMood); // { setMood }
 
 const camera = new THREE.PerspectiveCamera(
   70, window.innerWidth / window.innerHeight, 0.1, 400,
@@ -85,6 +90,7 @@ function ensureComposer() {
     0.4,  // radius
     0.85, // threshold — only bright highlights bloom
   ));
+  composer.addPass(new OutputPass()); // linear light to the screen's colours (court.js has the tone curve)
   composer.setSize(window.innerWidth, window.innerHeight);
 }
 function renderScene() {
@@ -154,6 +160,8 @@ const quality = createQuality(({ pixelRatio, crowd }) => {
 }, window.devicePixelRatio);
 const cameraRig = createCameraRig(camera, render);
 const arrival = createArrival(camera);
+const between = createBetween(camera);
+const replayCamera = createReplayCamera(camera);
 let arrived = false; // once per visit is enough
 let setup = ''; // "difficulty,style,games" of the match about to start; '' = practice
 const minimap = createMinimap();
@@ -227,7 +235,7 @@ heardAudio.sfxHit = (...args) => {
 heardAudio.crowdHush = (on) => {
   audio.crowdHush(on);
   ui.setInPlay(on);
-  if (on) { render.hushCrowd(); dive = null; }
+  if (on) { render.hushCrowd(); dive = null; between.stop(); }
 };
 
 // (the client of the service is only loaded by those who play online)
@@ -303,6 +311,7 @@ const host = {
     clapped = '';
     dive = null;
     diveCueWas = 0;
+    between.stop();
     if (setup && !arrived && !reducedMotion) {
       arrival.start();
       tapped = false;
@@ -318,6 +327,7 @@ const host = {
     ui.pointSituation(kind);
     ui.setInPlay(false);
     render.settle();
+    between.stop();
     cameraRig.cut();
     // the first match point, and the first break point of a game
     const once = kind === 'match' ? 'match' : kind === 'break' ? `break ${ui.games()}` : '';
@@ -343,6 +353,7 @@ const host = {
     const saved = recent && dive.met && dive.side === winner ? dive.at : null;
     lastHighlight = { winner, isBreak, isSet, isMatch, rallyLen, dive: saved };
     pendingReplay = REPLAY_DELAY;
+    if (!reducedMotion && !isMatch) between.start(winner);
   },
   // ball into a wall, `speed` m/s straight into it
   onWallHit(speed, x, y, z) {
@@ -418,11 +429,12 @@ function keepHighlight() {
 }
 // the last seconds, or, from a little before it, the dive that saved the point
 function clipOf(h) {
-  if (h.dive === null) return replay.snapshot(CLIP_FRAMES);
+  if (h.dive === null) return Object.assign(replay.snapshot(CLIP_FRAMES), { winner: h.winner });
   const since = replay.rows() - h.dive;
   const clip = replay.snapshot(Math.max(CLIP_FRAMES, since + BEFORE_DIVE));
   const at = clip.frames - since;
   if (at >= 0) clip.slow = [at, at + 50];
+  clip.winner = h.winner;
   return clip;
 }
 let highlightNo = 0;
@@ -440,7 +452,7 @@ function maybeStartReplay() {
 }
 
 function startPlayback(clips, badge, onEnd = null) {
-  replayState = { clips, ci: -1, t: 0, wall: 0, speed: 0.5, heard: 0, look: null, onEnd };
+  replayState = { clips, ci: -1, t: 0, wall: 0, speed: 0.5, heard: 0, onEnd };
   render.setCinematic(true);
   minimap.update(null, null, null, false);
   const touch = document.body.classList.contains('touch-ui');
@@ -457,13 +469,14 @@ function nextClip() {
   if (rs.ci >= rs.clips.length) return false;
   rs.t = 0;
   rs.heard = 0;
-  rs.look = null;
+  replayCamera.cut();
   render.breakStreak();
   return true;
 }
 function endReplay() {
   const cb = replayState && replayState.onEnd;
   replayState = null;
+  between.stop();
   render.setCinematic(false);
   render.breakStreak();
   cameraRig.cut();
@@ -521,31 +534,6 @@ function finishClip() {
   }
 }
 
-// Playback is seen from the stand behind the player's end, off to the side, with
-// both players in the picture (the walls let a camera behind them see through; the
-// far end has its spectators there). It stands still and turns slowly: a ball
-// across the whole picture is quicker than any eye likes to follow.
-const REPLAY_AT = { x: 5, y: 4.2, z: 21 };
-const REPLAY_FOV = 36;
-const REPLAY_TURN = 0.5; // rad per s at most
-
-function aimReplay(rs, row, dt) {
-  // from the side the near player is not on, for a clear view of both
-  if (!rs.look) rs.look = { yaw: null, x: (row[7] > 0 ? -1 : 1) * REPLAY_AT.x };
-  camera.position.set(rs.look.x, REPLAY_AT.y, REPLAY_AT.z);
-  const to = (x, z) => Math.atan2(x - camera.position.x, camera.position.z - z);
-  const players = (to(row[7], row[8]) + to(row[9], row[10])) / 2;
-  const yaw = players + 0.15 * (to(row[1], Math.min(row[3], 14)) - players);
-  if (rs.look.yaw === null) rs.look.yaw = yaw;
-  const most = REPLAY_TURN * dt;
-  rs.look.yaw += THREE.MathUtils.clamp((yaw - rs.look.yaw) * Math.min(1, dt * 2), -most, most);
-  camera.lookAt(
-    camera.position.x + Math.sin(rs.look.yaw) * 20, 1.0, camera.position.z - Math.cos(rs.look.yaw) * 20,
-  );
-  const fov = Math.max(REPLAY_FOV, THREE.MathUtils.radToDeg(2 * Math.atan(0.42 / camera.aspect)));
-  if (camera.fov !== fov) { camera.fov = fov; camera.updateProjectionMatrix(); }
-}
-
 // Drive one playback frame from the current clip: put the recorded picture back
 // and let what was heard be heard again.
 function runReplayFrame(dt) {
@@ -563,8 +551,8 @@ function runReplayFrame(dt) {
   const at = rs.t * 60;
   const row = clip.at(at);
   render.playRow(row, dt * rs.speed);
-  aimReplay(rs, row, dt);
-  audio.listenAt(camera.position.x, camera.position.z, rs.look.yaw, camera.position.y);
+  replayCamera.aim(clip, at, row, dt);
+  audio.listenAt(camera.position.x, camera.position.z, replayCamera.yaw, camera.position.y);
   while (rs.heard < clip.sounds.length && clip.sounds[rs.heard].at <= at) {
     const { name, args } = clip.sounds[rs.heard++];
     if (!rs.onEnd) audio.replaySound(name, args); // a saved clip has no sound anyway
@@ -597,6 +585,7 @@ function frame(now) {
   }
 
   arrival.release();
+  between.release();
   if (arrival.on && (input.any() || tapped)) endArrival(); // Escape still pauses
   if (!arrival.on) logic.handleInput();
   // Approach slow-motion: scale simulated time (not the camera or physics
@@ -630,9 +619,13 @@ function frame(now) {
       if (render.isActive()) maybeStartReplay();
     }
   }
+  // once the ball is dead, and not at eye level, where the player would fill the picture
+  const mode = cameraRig.getMode();
+  if (render.isActive() && !ui.isPaused() && (mode === 'court' || mode === 'high')) {
+    between.aim(sdt, lastHighlight && render.getPlayer(lastHighlight.winner));
+  }
   render.fitBall(camera, window.innerHeight);
   // at eye level the player is in the way: dimmed, so that the ball stays visible
-  const mode = cameraRig.getMode();
   const behind = render.isActive() && (mode === 'serve' || mode === 'rally');
   render.setHumanTransparent(behind);
   renderScene();

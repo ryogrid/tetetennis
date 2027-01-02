@@ -35,7 +35,7 @@ export function createRenderHost(scene, audio = null, onFall = () => {}) {
   // open-court highlight: a translucent patch on the CPU's vacated side
   const openCourt = new THREE.Mesh(
     new THREE.PlaneGeometry(3.4, 4.2),
-    new THREE.MeshBasicMaterial({
+    new THREE.MeshBasicMaterial({ toneMapped: false,
       color: 0x50e678, transparent: true, opacity: 0.16, depthWrite: false,
     }),
   );
@@ -70,6 +70,7 @@ export function createRenderHost(scene, audio = null, onFall = () => {}) {
       serveContactHeight: serveContactHeight(cChar.stats.REA),
       scene,
     });
+    for (const p of players) p.setDetail(crowdDetail);
     ball = createBallEntity(scene);
     hitEffect = createHitEffect(scene);
     hitEffect.setReducedMotion(reducedMotion);
@@ -128,9 +129,10 @@ export function createRenderHost(scene, audio = null, onFall = () => {}) {
     crowdReact(kind) {
       if (court && kind !== 'groan') court.userData.crowd.cheer(kind === 'cheer' ? 3 : 1.6);
     },
-    // 0 = full, 1 = simple spectators (see quality.js)
+    // 0 = full, 1 = simple spectators and thinner hair (see quality.js)
     setCrowdDetail(level) {
       crowdDetail = level;
+      for (const p of players) if (p) p.setDetail(level);
       if (court) court.userData.crowd.setDetail(level);
     },
     // ball into a wall: which way back to the court follows from where it is
@@ -211,8 +213,8 @@ export function createRenderHost(scene, audio = null, onFall = () => {}) {
       if (!ball) return;
       ball.setBall(row[0] > 0.5, row[1], row[2], row[3], row[4], row[5], row[6]);
       const half = (row.length - 12) / 2;
-      players[0].playPose(row[7], row[8], row, 12);
-      players[1].playPose(row[9], row[10], row, 12 + half);
+      players[0].playPose(row[7], row[8], row, 12, dt);
+      players[1].playPose(row[9], row[10], row, 12 + half, dt);
       ball.tick(dt);
       hitEffect.tick(dt);
       court.userData.crowd.tick(dt, ball.state);
