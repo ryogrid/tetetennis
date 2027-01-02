@@ -84,7 +84,7 @@ const ringTexture = () => canvasTexture(128, (x, r) => {
 export function createHitEffect(scene) {
   const group = new THREE.Group();
   const sprite = (tex, order) => {
-    const s = new THREE.Sprite(new THREE.SpriteMaterial({
+    const s = new THREE.Sprite(new THREE.SpriteMaterial({ toneMapped: false,
       // drawn over the hitter: from behind, the body often covers the ball
       map: tex, transparent: true, opacity: 0, depthTest: false, depthWrite: false,
       toneMapped: false,
@@ -103,7 +103,7 @@ export function createHitEffect(scene) {
   const vel = new Float32Array(SPARKS * 3);
   const sparkGeo = new THREE.BufferGeometry();
   sparkGeo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-  const sparks = new THREE.Points(sparkGeo, new THREE.PointsMaterial({
+  const sparks = new THREE.Points(sparkGeo, new THREE.PointsMaterial({ toneMapped: false,
     map: disc, size: 0.13, transparent: true, opacity: 0, depthTest: false,
     depthWrite: false, toneMapped: false,
   }));
