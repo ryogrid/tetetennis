@@ -23,10 +23,10 @@ export const GRIP_ANGLE = 0.87;
 
 export function deriveBodyMetrics(reach, serveContactHeight) {
   const standingHeight = clamp(serveContactHeight - reach * 0.52, 1.72, 1.9);
-  const hipHeight = standingHeight * 0.49;
+  const hipHeight = standingHeight * 0.52; // an athlete's legs are long for the height
   const shoulderHeight = standingHeight * 0.81;
   const footHeight = standingHeight * 0.035;
-  const upperArmLen = clamp(reach * 0.18, 0.30, 0.40);
+  const upperArmLen = clamp(reach * 0.16, 0.30, 0.38);
   const forearmLen = clamp(reach * 0.165, 0.27, 0.37); // elbow -> middle of the grip
   const handLen = standingHeight * 0.0466; // wrist -> middle of the grip
   const shoulderHalfWidth = clamp(Math.min(IDEAL_CONTACT_R * 0.36, reach * 0.115), 0.21, 0.27);

@@ -1,4 +1,4 @@
-// Player rig: Three.js wrapper around the sculpted body (player/body-model.js)
+// Player rig: Three.js wrapper around the body (player/figure.js)
 // and the animator (player/animator.js), plus the on-court overlays that travel
 // with the human (reach zone, charge aura, hit-point rings).
 //
@@ -7,8 +7,9 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { deriveBodyMetrics } from './player/metrics.js';
-import { buildBodyModel, BONES } from './player/body-model.js';
+import { bindPose, BONES } from './player/body-model.js';
 import { createAnimator } from './player/animator.js';
+import { createFigure, depthOnly, figureFor } from './player/figure.js';
 
 const GHOST_OPACITY = 0.35; // human seen from the behind-player camera
 
@@ -20,57 +21,13 @@ const REACH_CENTRE_H = 1.15;
 const NET_NEAR = 8.0; // fully visible from here to the net (m)
 const NET_FAR = 9.5; // gone from here back
 
-// Sculpting takes a moment, so models are kept per size + shirt colour and the
-// two players (and rematches) share them.
-const models = new Map();
-function bodyModel(metrics, color) {
-  const key = `${metrics.standingHeight}|${metrics.upperArmLen}|${metrics.forearmLen}|${color}`;
-  if (!models.has(key)) models.set(key, buildBodyModel(metrics, color));
-  return models.get(key);
-}
-
-function buildBody(metrics, color) {
-  const model = bodyModel(metrics, color);
-  const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.BufferAttribute(model.position, 3));
-  geo.setAttribute('normal', new THREE.BufferAttribute(model.normal, 3));
-  geo.setAttribute('color', new THREE.BufferAttribute(model.color, 3));
-  geo.setAttribute('skinIndex', new THREE.BufferAttribute(model.skinIndex, 4));
-  geo.setAttribute('skinWeight', new THREE.BufferAttribute(model.skinWeight, 4));
-  geo.setIndex(new THREE.BufferAttribute(model.index, 1));
-  geo.addGroup(0, model.glossFrom, 0);
-  geo.addGroup(model.glossFrom, model.index.length - model.glossFrom, 1);
-
-  const bones = BONES.map((name) => {
-    const b = new THREE.Bone();
-    b.name = name;
-    b.position.fromArray(model.bind[name].p);
-    b.quaternion.fromArray(model.bind[name].q);
-    b.updateMatrix();
-    return b;
-  });
-  const inverses = bones.map((b) => b.matrix.clone().invert());
-  const skeleton = new THREE.Skeleton(bones, inverses);
-
-  // everything is matt but the paint of the racket
-  const materials = [
-    new THREE.MeshLambertMaterial({ vertexColors: true }),
-    new THREE.MeshPhongMaterial({ vertexColors: true, specular: 0x9fb4cc, shininess: 60 }),
-  ];
-  const mesh = new THREE.SkinnedMesh(geo, materials);
-  mesh.castShadow = true;
-  mesh.frustumCulled = false; // the bind-pose bounds say nothing about a lunge
-  mesh.bind(skeleton, new THREE.Matrix4());
-  return { mesh, bones, skeleton, materials, geo };
-}
-
 // Translucent reach sphere with a few guide lines, centred on the player.
 function buildReachSphere(reach) {
   const group = new THREE.Group();
   group.position.y = REACH_CENTRE_H;
   group.visible = false;
   const add = (geo, opacity, side) => {
-    const mat = new THREE.MeshBasicMaterial({
+    const mat = new THREE.MeshBasicMaterial({ toneMapped: false,
       color: 0x3988ff, transparent: true, opacity, side, depthWrite: false,
     });
     const mesh = new THREE.Mesh(geo, mat);
@@ -110,38 +67,65 @@ export function createPlayerRig({ side, color, reach, serveContactHeight, scene,
   const root = new THREE.Group();
   if (!isHuman) root.rotation.y = Math.PI;
   const mirror = leftHanded ? -1 : 1;
+  const f = isHuman ? 1 : -1; // the court as this player sees it
   root.scale.x = mirror;
   scene.add(root);
 
-  const body = buildBody(metrics, color);
-  root.add(...body.bones, body.mesh);
   const animator = createAnimator({ metrics, side, reach, serveContactHeight });
 
-  // Depth-only twin, drawn first while the human is translucent so only the
+  // The body arrives with the first match at the latest; until then there is only its place.
+  let body = null;
+  let gone = false;
+  // Depth-only twins, drawn first while the human is translucent so only the
   // nearest surface shows instead of every limb behind every other one.
-  let depthMesh = null;
-  if (isHuman) {
-    const depthMat = new THREE.MeshBasicMaterial({
-      colorWrite: false, transparent: true, // offset: never fights the visible pass
-      polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 2,
-    });
-    depthMesh = new THREE.SkinnedMesh(body.geo, depthMat);
-    depthMesh.bind(body.skeleton, new THREE.Matrix4());
-    depthMesh.frustumCulled = false;
-    depthMesh.renderOrder = 1;
-    depthMesh.visible = false;
-    body.mesh.renderOrder = 2;
-    root.add(depthMesh);
-  }
+  const depthMeshes = [];
+  let detail = 0;
+  const pose = BONES.map(() => ({ p: [0, 0, 0], q: [0, 0, 0, 1], s: 1 })); // as last shown
+  figureFor(() => !gone).then((figure) => {
+    if (gone || !figure) return;
+    body = createFigure(figure, { color, bind: bindPose(metrics) });
+    root.add(body.group);
+    if (isHuman) {
+      for (const part of ['skin', 'fabric', 'gloss']) {
+        const mesh = depthOnly(body.meshes[part]);
+        mesh.renderOrder = 1;
+        mesh.visible = false;
+        depthMeshes.push(mesh);
+        root.add(mesh);
+      }
+      for (const mesh of Object.values(body.meshes)) mesh.renderOrder = 2;
+    }
+    body.setPose(pose);
+    body.setDetail(detail);
+    if (p._transparent) { p._transparent = false; p.setTransparent(true); }
+  }).catch((e) => console.error(e));
 
   function pushBones() {
     BONES.forEach((name, i) => {
       const from = animator.bones[name];
-      const b = body.bones[i];
-      b.position.fromArray(from.p);
-      b.quaternion.fromArray(from.q);
-      b.scale.setScalar(from.s);
+      pose[i].p = from.p; pose[i].q = from.q; pose[i].s = from.s;
     });
+  }
+
+  // The loose ends of the shirt and the shorts trail behind the body and swing back: a
+  // damped spring, driven by how the hips move over the court.
+  const lag = [0, 0, 0];
+  const rate = [0, 0, 0];
+  let hips = null;
+  function swayCloth(dt) {
+    const at = [p.pos.x * mirror * f, pose[0].p[1], p.pos.z * f];
+    const moved = hips && dt > 0 && Math.hypot(at[0] - hips[0], at[2] - hips[2]) < 0.5; // not put elsewhere
+    for (let i = 0; i < 3; i++) {
+      const speed = moved ? (at[i] - hips[i]) / dt : 0;
+      const want = Math.max(-0.05, Math.min(0.05, -speed * (i === 1 ? 0.022 : 0.0085)));
+      for (let left = Math.min(dt, 0.1); left > 1e-5; left -= 1 / 120) {
+        const h = Math.min(left, 1 / 120);
+        rate[i] += ((want - lag[i]) * 260 - rate[i] * 13) * h;
+        lag[i] += rate[i] * h;
+      }
+    }
+    hips = at;
+    if (body) body.sway.set(...lag);
   }
 
   const aids = new THREE.Group(); // reach zone, hit-point rings, charge aura: no part of the player
@@ -169,7 +153,6 @@ export function createPlayerRig({ side, color, reach, serveContactHeight, scene,
     startSwing(type, fh, motion) { animator.startSwing(type, fh, motion || ''); },
     // off the ground, `t` seconds before the ball is met at (x, y, z); (dx, dz) = the way
     startDive(dx, dz, x, y, z, t) {
-      const f = (isHuman ? 1 : -1);
       animator.startDive([dx * mirror * f, dz * f], [x * mirror * f, y, z * f], t);
     },
     // the body came down on the court in the last tick (m/s; 0 = no)
@@ -178,7 +161,6 @@ export function createPlayerRig({ side, color, reach, serveContactHeight, scene,
     // the server's ball before the toss, in the world, and whether it just touched the court
     get heldBall() {
       const h = animator.state.held;
-      const f = isHuman ? 1 : -1;
       return h && { x: h[0] * f * mirror, y: h[1], z: h[2] * f };
     },
     get ballTapped() { return animator.state.tapped; },
@@ -194,18 +176,22 @@ export function createPlayerRig({ side, color, reach, serveContactHeight, scene,
     celebrate(kind) { animator.celebrateNow(kind || 'point'); },
     settle() { animator.settle(); },
     slide() { animator.slideNow(); },
+    /** 0 = full, 1 = lighter (see quality.js). */
+    setDetail(level) { detail = level; if (body) body.setDetail(level); },
+
     // what the replay records, and how it is put back: [x, z] and 8 numbers per
     // bone (position, quaternion, scale) from `at` on
     bones: BONES.map((name) => animator.bones[name]),
-    playPose(x, z, rows, at) {
+    playPose(x, z, rows, at, dt) {
       this.pos.x = x; this.pos.z = z;
       root.position.set(x, 0, z);
-      for (const b of body.bones) {
-        b.position.fromArray(rows, at);
-        b.quaternion.fromArray(rows, at + 3);
-        b.scale.setScalar(rows[at + 7]);
+      for (const b of pose) {
+        b.p = [rows[at], rows[at + 1], rows[at + 2]];
+        b.q = [rows[at + 3], rows[at + 4], rows[at + 5], rows[at + 6]];
+        b.s = rows[at + 7];
         at += 8;
       }
+      swayCloth(dt);
     },
     // Television pictures show no playing aids.
     setAids(on) { aids.visible = on; },
@@ -224,6 +210,7 @@ export function createPlayerRig({ side, color, reach, serveContactHeight, scene,
       }
       if (this._diveCue) this._diveRing.rotation.z += dt * (this._diveCue > 1 ? 2.4 : 0.8);
       pushBones();
+      swayCloth(dt);
     },
 
     // `extra` (m): how much further the reach goes for a ball that can be smashed;
@@ -263,21 +250,23 @@ export function createPlayerRig({ side, color, reach, serveContactHeight, scene,
     setTransparent(on) {
       if (this._transparent === on) return;
       this._transparent = on;
-      for (const mat of body.materials) {
+      for (const mat of body ? body.materials : []) {
         mat.transparent = on;
         mat.opacity = on ? GHOST_OPACITY : 1;
         mat.needsUpdate = true; // blending state is cached on first render
       }
-      if (depthMesh) depthMesh.visible = on;
+      for (const mesh of depthMeshes) mesh.visible = on;
     },
 
     dispose() {
+      gone = true;
       scene.remove(root);
-      root.traverse((o) => {
+      aids.traverse((o) => {
         if (o.geometry) o.geometry.dispose();
-        for (const mat of [o.material].flat()) if (mat) mat.dispose();
+        if (o.material) o.material.dispose();
       });
-      body.skeleton.dispose();
+      for (const mesh of depthMeshes) mesh.material.dispose();
+      if (body) body.dispose();
     },
   };
   animator.update(1e-3, p.pos.x * mirror, p.pos.z, null);
@@ -287,7 +276,7 @@ export function createPlayerRig({ side, color, reach, serveContactHeight, scene,
   // Only for the human player.
   if (isHuman) {
     const circGeo = new THREE.CircleGeometry(reach, 48);
-    const circMat = new THREE.MeshBasicMaterial({
+    const circMat = new THREE.MeshBasicMaterial({ toneMapped: false,
       color: 0x3988ff, transparent: true, opacity: 0.25, side: THREE.DoubleSide,
     });
     const circle = new THREE.Mesh(circGeo, circMat);
@@ -298,7 +287,7 @@ export function createPlayerRig({ side, color, reach, serveContactHeight, scene,
     for (let i = 0; i < 16; i++) {
       dashes.push(new THREE.RingGeometry(reach + 0.18, reach + 0.32, 4, 1, (i / 16) * Math.PI * 2, Math.PI / 14));
     }
-    p._diveRing = new THREE.Mesh(mergeGeometries(dashes), new THREE.MeshBasicMaterial({
+    p._diveRing = new THREE.Mesh(mergeGeometries(dashes), new THREE.MeshBasicMaterial({ toneMapped: false,
       color: 0xffb03a, transparent: true, side: THREE.DoubleSide, depthWrite: false,
     }));
     for (const d of dashes) d.dispose();
@@ -312,7 +301,7 @@ export function createPlayerRig({ side, color, reach, serveContactHeight, scene,
 
     // Charge aura: an open, double-sided additive cylinder wrapping the torso.
     // Radius/height/opacity are driven by setAura; hidden at zero charge.
-    const auraMat = new THREE.MeshBasicMaterial({
+    const auraMat = new THREE.MeshBasicMaterial({ toneMapped: false,
       color: 0xffcf5a, transparent: true, opacity: 0.0,
       side: THREE.DoubleSide, blending: THREE.AdditiveBlending, depthWrite: false,
     });
@@ -330,7 +319,7 @@ export function createPlayerRig({ side, color, reach, serveContactHeight, scene,
     // so the player can judge where to meet the ball. Standing in the rig root,
     // they follow the player; the torus plane (normal +z) faces the incoming
     // ball. Green harmonises with the on-court sweet-spot marker.
-    const hitMat = new THREE.MeshBasicMaterial({
+    const hitMat = new THREE.MeshBasicMaterial({ toneMapped: false,
       color: 0x49e08a, transparent: true, opacity: 0.6, side: THREE.DoubleSide,
     });
     for (const sx of [-1, 1]) {

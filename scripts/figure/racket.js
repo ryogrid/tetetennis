@@ -7,8 +7,8 @@
 // middle of the grip. Free of Three.js, like the rest of the player model.
 import {
   add, addScaled, clamp, cross, dot, lerp, norm, scale, smooth, sub,
-} from './vec.js';
-import { RACKET } from './metrics.js';
+} from '../../src/entities/player/vec.js';
+import { RACKET } from '../../src/entities/player/metrics.js';
 
 const srgb = (c) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
 const rgb = (hex) => [16, 8, 0].map((s) => srgb(((hex >> s) & 255) / 255));

@@ -8,6 +8,7 @@ dist/
 autotune_out/
 scripts/autotune/__pycache__/
 scripts/shots/
+scripts/figure/__pycache__/
 old/scripts/shots/
 # MoonBit build output
 _build/
